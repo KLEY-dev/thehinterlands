@@ -1,0 +1,16 @@
+name: Android APK in WebAssembly
+on:
+  push:
+    paths: ['browser/smoke.mjs', '.github/workflows/wasm-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: npm install --prefix browser --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
+      - run: node browser/smoke.mjs

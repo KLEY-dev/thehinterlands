@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "apps": [
+    {
+      "id": "hinterlands-cloud-108-c48c941b",
+      "name": "HinterLands Cloud",
+      "package": "com.ackmi.hinterlands_cloud",
+      "version": "0.449",
+      "versionCode": 108,
+      "apk": "../Hinterlands.apk",
+      "size": 19171204,
+      "sha256": "c48c941b16d6973989dc8e5b961857f9b3435fe878d642d404215325446ffb54",
+      "license": "LicenseRef-Proprietary",
+      "source": "https://github.com/KLEY-dev/thehinterlands",
+      "description": "The signed Android build of The HinterLands. Select Play in the Android launcher."
+    }
+  ]
+}
