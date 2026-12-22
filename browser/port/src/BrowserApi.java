@@ -1,7 +1,7 @@
 package port;
 
 import com.badlogic.gdx.Input;
-import java.util.UUID;
+import com.badlogic.gdx.Gdx;
 import org.bouncycastle.crypto.digests.MD5Digest;
 
 /** Library API compatibility for the DEX-era Java and libGDX calls. */
@@ -22,18 +22,23 @@ public final class BrowserApi {
         return Class.forName(name);
     }
     // Match UUID.nameUUIDFromBytes for the original Teams world identifier.
-    public static UUID worldId(byte[] bytes) {
+    public static String readFile(String path) {
+        var file = Gdx.files.internal(path);
+        return file.exists() ? file.readString("UTF-8") : "";
+    }
+    public static String worldId(byte[] bytes) {
         MD5Digest digest = new MD5Digest();
         digest.update(bytes, 0, bytes.length);
         byte[] id = new byte[16];
         digest.doFinal(id, 0);
         id[6] = (byte)((id[6] & 15) | 48);
         id[8] = (byte)((id[8] & 63) | 128);
-        long a = 0, b = 0;
-        for (int i = 0; i < 8; i++) {
-            a = a << 8 | (id[i] & 255);
-            b = b << 8 | (id[i+8] & 255);
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < id.length; i++) {
+            if (i == 4 || i == 6 || i == 8 || i == 10) result.append('-');
+            result.append(Character.forDigit((id[i] >>> 4) & 15, 16));
+            result.append(Character.forDigit(id[i] & 15, 16));
         }
-        return new UUID(a,b);
+        return result.toString();
     }
 }

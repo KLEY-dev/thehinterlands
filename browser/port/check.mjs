@@ -50,7 +50,19 @@ try {
   page.on('response', (r) => {
     if (!r.ok()) log(`${r.status()} ${r.url()}`);
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const reference = (
+    await readFile('browser/port/build/reference.txt', 'utf8')
+  ).trim();
+  const physics = page.waitForEvent('console', {
+    predicate: (m) => m.text().startsWith('HinterLands: physics '),
+    timeout: 15000,
+  });
+  await page.goto(url + '?parity');
+  if ((await physics).text() !== reference)
+    throw Error('APK physics vector mismatch');
+  log('12 JVM and browser knockback vectors match');
+  await page.goto(url);
   try {
     if (!messages.has('HinterLands: menu initialized'))
       await page.waitForEvent('console', {

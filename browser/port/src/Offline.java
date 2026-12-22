@@ -9,6 +9,8 @@ import static org.objectweb.asm.Opcodes.*;
  * Never report a successful connection or synthesize a login. */
 public final class Offline {
     static boolean unavailable(String owner, String name) {
+        // Only this developer test screen uses native Box2D. Gameplay uses ObjectPhysical20.
+        if (owner.endsWith("/ui/PhysicsTestingScreen")) return !name.equals("<clinit>");
         if (owner.startsWith("com/esotericsoftware/reflectasm/")) return name.equals("get");
         if (owner.endsWith("/networking2/Cloud")) return name.equals("open");
         if (owner.endsWith("/networking2/Auth")) return !name.equals("<clinit>");
@@ -23,6 +25,15 @@ public final class Offline {
         reader.accept(new ClassVisitor(ASM9,new ApiAdapter(writer)) {
             @Override public MethodVisitor visitMethod(int flags, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(flags,name,desc,signature,exceptions);
+                if (reader.getClassName().endsWith("/tools/LocalizationProcessor") && name.equals("readFile")) {
+                    method.visitCode();
+                    method.visitVarInsn(ALOAD,1);
+                    method.visitMethodInsn(INVOKESTATIC,"port/BrowserApi","readFile",desc,false);
+                    method.visitInsn(ARETURN);
+                    method.visitMaxs(0,0);
+                    method.visitEnd();
+                    return null;
+                }
                 if ((flags & (ACC_ABSTRACT | ACC_NATIVE)) != 0 || !unavailable(reader.getClassName(),name)) return method;
                 method.visitCode();
                 method.visitTypeInsn(NEW,"java/lang/UnsupportedOperationException");
