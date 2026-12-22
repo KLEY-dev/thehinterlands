@@ -38,7 +38,7 @@ def install(root, aliases, expand, replace):
     const/16 v2, 0x1bb
     const-string v3, "HinterLands Cloud"
     const/4 v4, 0x0
-    const/16 v5, 0x8
+    const/16 v5, 0xc
     sget-object v6, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
     invoke-direct/range {v0 .. v6}, @Entry-><init>(@StrI@StrIILjava/lang/Boolean;)V
     sget-object v1, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;
@@ -112,7 +112,7 @@ def install(root, aliases, expand, replace):
         text = text[:start] + chunk + text[end:]
         end = start + len(chunk)
     path.write_text(text)
-    for kind in ("LiveStock", "Trout"):
+    for kind in ("LiveStock", "Trout", "Enemy"):
         aliases.update(
             Animal=game + "entities/mobs/" + kind + ";",
             Position=game + "networking2/RegisterClassesForKryo$" + kind + "UpdateUDP;",
@@ -161,19 +161,10 @@ def smooth(root, kind, expand, replace):
     return-void
 .end method
 """)
-    start = text.index(".method public Draw(")
-    end = text.index(".end method", start)
-    draw = text[start:end]
+    # Only interpolate sprite/health-bar draws, never physics or hit tests.
     for axis, horizontal in [("x", 1), ("y", 0)]:
-        for reg in ["v0", "v1"]:
-            anchor = f"iget {reg}, p0, @Animal->{axis}:F"
-            draw = draw.replace(
-                expand(anchor),
-                expand(f"""invoke-direct {{p0}}, @Animal->render{axis}()F
-    move-result {reg}"""),
-            )
         text += expand(f"""
-.method private render{axis}()F
+.method public final render{axis}()F
     .locals 4
     iget-object v0, p0, @Animal->motion:@Motion
     if-nez v0, :cloud
@@ -188,4 +179,25 @@ def smooth(root, kind, expand, replace):
     return v0
 .end method
 """)
-    path.write_text(text[:start] + draw + text[end:])
+    path.write_text(text)
+    for name in ([kind, "EnemyTar", "EnemyBat"] if kind == "Enemy" else [kind]):
+        import re
+
+        path = root / ("entities/mobs/" + name + ".smali")
+        owner = "Lcom/ackmi/the_hinterlands/entities/mobs/" + name + ";"
+
+        def draw(match):
+            return re.sub(
+                rf"iget ([vp]\d+), p0, {re.escape(owner)}->([xy]):F",
+                lambda field: expand(
+                    f"invoke-virtual {{p0}}, @Animal->render{field[2]}()F\n    move-result {field[1]}"
+                ),
+                match[0],
+            )
+
+        original = path.read_text()
+        updated = re.sub(
+            r"(?ms)^\.method public Draw\(.*?^\.end method", draw, original
+        )
+        assert updated != original, name
+        path.write_text(updated)

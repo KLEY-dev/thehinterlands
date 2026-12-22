@@ -407,10 +407,10 @@ assert (row.name, row.ip, row.port, row.pinged) == (
     443,
     True,
 )
-browser.status.online, browser.status.capacity, browser.status.ping = 4, 8, 33
+browser.status.online, browser.status.capacity, browser.status.ping = 4, 12, 33
 browser.status.locked = browser.status.done = True
 browser.pollCloud()
-assert (row.num_players, row.max_players, row.ping, row.pwd) == (4, 8, 33, True)
+assert (row.num_players, row.max_players, row.ping, row.pwd) == (4, 12, 33, True)
 assert browser.server_updated and browser.status is None
 for kind in ("LiveStock", "Trout"):
     cls = C(g + "entities.mobs." + kind)
@@ -433,9 +433,9 @@ for kind in ("LiveStock", "Trout"):
     assert 20 <= mob.renderx() <= 26 and 30 <= mob.rendery() <= 34
 motion = C(g + "CloudMotion")()
 motion.update(22526, 0, 2, 8, 1)
-assert motion.sample(True, 50000001) == 0 and motion.sample(False, 50000001) == 4
-motion.update(2, 8, 10, 12, 50000001)
-assert motion.sample(True, 100000001) == 5 and motion.sample(False, 150000001) == 12
-motion.update(10, 12, 500, 5, 150000001)
-assert motion.sample(True, 150000001) == 500
+assert motion.sample(True, 25000001) == 0 and motion.sample(False, 25000001) == 4
+motion.update(2, 8, 10, 12, 25000001)
+assert motion.sample(True, 50000001) == 5 and motion.sample(False, 75000001) == 12
+motion.update(10, 12, 500, 5, 75000001)
+assert motion.sample(True, 75000001) == 500
 print("Cloud browser, original animal hitboxes and seam-safe interpolation passed")

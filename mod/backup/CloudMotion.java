@@ -29,7 +29,7 @@ public final class CloudMotion {
     }
 
     public float sample(boolean horizontal, long now) {
-        float t = Math.min(1f, Math.max(0f, (now - start) / 100000000f));
+        float t = Math.min(1f, Math.max(0f, (now - start) / 50000000f));
         if (!horizontal) return fromY + (toY - fromY) * t;
         float x = fromX + (toX - fromX) * t;
         return x < 0 ? x + WORLD : x >= WORLD ? x - WORLD : x;

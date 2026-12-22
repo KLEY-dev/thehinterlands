@@ -5,7 +5,7 @@ from pathlib import Path
 
 COMMON = "Login PlayerUpdateUDP PlayerUpdateTCP PlayerTeamChange NetText2 TileSetTypeFG TileSetTypeBG TileFGToBG TileBGToFG"
 SHARED = "TreeRemove ItemPlaceInWorld WorldItemRemove DoorInteract SignText ChestAddItem ChestRemoveItem ChestRemoveItemCount ChestRemoveAll ChestMoveItem CollectableSpawn ItemHeldChanged PlayerStats PlayerDied PlayerBuff PlayerPushed PlayerPVPDamage NetTextPM ProjectileRemove ProjectileSpawn BugRemove"
-FROM_HOST = "TreeNetwork TreeUpdate ChestSendItems CollectableCollected CollectableRemoved EnemySpawned EnemyUpdateUDP EnemyUpdateTCP EnemyRemoved LiveStockSpawned LiveStockUpdateUDP LiveStockUpdateTCP LiveStockRemoved NPCInitial NPCUpdateUDP BugSpawned TroutSpawned TroutUpdateUDP TroutUpdateTCP TroutRemoved"
+FROM_HOST = "TreeNetwork TreeUpdate ChestSendItems CollectableCollected CollectableRemoved EnemySpawned EnemyUpdateUDP EnemyUpdateTCP EnemyRemoved LiveStockSpawned LiveStockUpdateUDP LiveStockUpdateTCP LiveStockRemoved NPCInitial NPCUpdateUDP NPCUpdateTCP BugSpawned TroutSpawned TroutUpdateUDP TroutUpdateTCP TroutRemoved"
 TO_HOST = (
     "TreeAdd TreeHarvest MobDamage ChestRequestItems ChestDoneUsing TimeSet SpawnSet"
 )
