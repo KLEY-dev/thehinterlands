@@ -1,19 +1,26 @@
 // Opt-in real Android integration test. Uses the same public URL as /play.
-import { chromium } from 'playwright-core';
+import { chromium, firefox } from 'playwright-core';
 import { PNG } from 'pngjs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { emulator } from './site/android/release.js';
+import { launchUrl } from './site/android/release.js';
 
 // A private tab caps OPFS well below the size of Android's disk cache.
-const browser = await chromium.launchPersistentContext('', {
-  channel: 'chrome',
-  viewport: { width: 1024, height: 720 },
-  args: [
-    '--enable-unsafe-swiftshader',
-    '--use-angle=swiftshader',
-    '--disable-dev-shm-usage',
-  ],
-});
+const useFirefox = process.env.BROWSER === 'firefox';
+const browser = useFirefox
+  ? await firefox.launchPersistentContext('', {
+      headless: false,
+      viewport: { width: 1024, height: 720 },
+      firefoxUserPrefs: { 'webgl.force-enabled': true },
+    })
+  : await chromium.launchPersistentContext('', {
+      channel: 'chrome',
+      viewport: { width: 1024, height: 720 },
+      args: [
+        '--enable-unsafe-swiftshader',
+        '--use-angle=swiftshader',
+        '--disable-dev-shm-usage',
+      ],
+    });
 const page = browser.pages()[0];
 const report = (s) =>
   console.log(
@@ -33,6 +40,8 @@ page.on('console', (msg) => {
   if (msg.type() === 'error') console.warn(msg.text().slice(0, 180));
 });
 try {
+  const emulator = launchUrl(await page.evaluate(() => navigator.userAgent));
+  report(`Requested cores: ${emulator.searchParams.get('cpus')}`);
   await page.goto(emulator.href, {
     waitUntil: 'domcontentloaded',
     timeout: 60000,

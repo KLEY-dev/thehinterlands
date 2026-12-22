@@ -5,7 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  chrome:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+    env:
+      BROWSER: ${{ matrix.browser }}
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
@@ -13,10 +19,12 @@ jobs:
         with:
           persist-credentials: false
       - run: npm install --prefix browser --ignore-scripts --no-audit --no-fund playwright-core@1.57.0 pngjs@7.0.0
-      - run: node browser/smoke.mjs
+      - if: matrix.browser == 'firefox'
+        run: browser/node_modules/.bin/playwright-core install --with-deps firefox
+      - run: xvfb-run -a node browser/smoke.mjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Chrome-Android-display
+          name: ${{ matrix.browser }}-Android-display
           path: android.png
           retention-days: 7

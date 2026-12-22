@@ -11,3 +11,11 @@ emulator.search = new URLSearchParams({
   catalog: release + 'browser/catalog.json',
   net: 'offline',
 });
+
+// Vetro's parallel core worker can stop in Firefox (vetro.mjs:1585).
+// Keep the same tablet and storage, but use the non-threaded WASM build.
+export function launchUrl(userAgent, singleCore = /Firefox\//i.test(userAgent)) {
+  const url = new URL(emulator);
+  if (singleCore) url.searchParams.set('cpus', '1');
+  return url;
+}
