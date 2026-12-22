@@ -1,39 +1,17 @@
-import { beds, validItem, NOTHING } from './objects.js';
+import { beds } from './objects.js';
 import { hit, died, projectile } from './combat.js';
 const signed = (n, max = 128) => Number.isInteger(n) && n >= -max && n < max;
-// Slots are PlayerNew.ARMOR_* (not the item asset's category numbers).
-const equips = {
-  0: 'head',
-  1: 'neck',
-  2: 'chest',
-  3: 'shoulders',
-  4: 'hands',
-  5: 'waist',
-  6: 'legs',
-  7: 'feet',
-  10: 'mainhand',
-  11: 'offhand',
-  26: 'back',
-};
-
 // Never accept an originator ID from the network. Damage target IDs and PM
 // recipients, on the other hand, must refer to another currently online player.
 export function action(world, p, kind, d) {
-  const { id, profile } = p;
+  const { id } = p;
   switch (kind) {
     case 'ItemHeldChanged': {
-      const { armor_pos, item_held } = d;
-      if (
-        !signed(armor_pos) ||
-        armor_pos < -1 ||
-        armor_pos > 26 ||
-        (!validItem(item_held) && item_held !== NOTHING)
-      )
-        return;
-      if (equips[armor_pos])
-        profile[equips[armor_pos] + '_equipped'] = item_held;
-      world.broadcast(kind, { player_id: id, armor_pos, item_held }, p);
-      break;
+      return p.bag.command({
+        op: 'equip',
+        a: d.armor_pos === -1 ? 27 : d.armor_pos,
+        b: d.item_held,
+      });
     }
     case 'NetTextPM': {
       const { ids_recepients, text } = d;
@@ -60,7 +38,7 @@ export function action(world, p, kind, d) {
     }
     case 'PlayerBuff':
       if (signed(d.type) && d.type <= -121) {
-        if (d.type === -122 || d.type === -121) profile.wings_equipped = d.type;
+        if (d.type === -122 || d.type === -121) return;
         world.broadcast(kind, { char_id: id, type: d.type }, p);
       }
       break;

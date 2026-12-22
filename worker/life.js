@@ -62,8 +62,7 @@ function nextId(map) {
 }
 const inRange = (a, b) =>
   Math.abs(deltaX(a.x, b.x)) <= 2880 && Math.abs(a.y - b.y) <= 1800;
-// Active-session entities. The original client animates pickups and credits the
-// target's inventory itself, and handles player contact damage in PlayerNew.
+// Active-session entities. Only the server credits a pickup; the APK still animates it.
 export class Life {
   constructor(world) {
     this.world = world;
@@ -105,6 +104,8 @@ export class Life {
   }
   removeDrop(collectable_id, player) {
     const { packet } = this.drops.get(collectable_id);
+    if (player && !player.bag.pickup(packet.item_type, packet.count))
+      return false;
     this.drops.delete(collectable_id);
     if (!player)
       return this.world.broadcast('CollectableRemoved', { collectable_id });
@@ -112,22 +113,22 @@ export class Life {
       collectable_id,
       player_id: player.id,
     });
-    if (!player.entities)
-      player.send('InventoryAdd', {
-        item_type: packet.item_type,
-        item_count: packet.count,
-      });
+    return true;
   }
-  villagers(p) {
+  villagers() {
     // NPCInitial selects the built-in character/dialogue by id. Its GetNPC()
     // does not copy coordinates; send the matching position packet as well.
-    for (let i = 0; i < 3; i++) {
+    return Array.from({ length: 3 }, (_, i) => {
       const x = this.world.spawn.x - 4 * TILE * (i + 1);
-      const pos = {
+      return {
         id: -128 + i,
         x,
         y: this.world.terrain.surface(tile(x)) * TILE,
       };
+    });
+  }
+  sendVillagers(p) {
+    for (const pos of this.villagers()) {
       p.send('NPCInitial', pos);
       p.send('NPCUpdateUDP', { ...pos, dir: 1 });
     }
@@ -321,10 +322,10 @@ export class Life {
     )
       return;
     if (damage === -1 && m.group === STOCK && !m.sheared) {
-      if (m.type === SHEEP + 1 && !p.canMilk) return;
+      if (!p.bag.has(item([65, 62, 131][m.type - SHEEP]))) return;
+      if (m.type === SHEEP + 1 && !p.bag.spend(item(62))) return;
       m.sheared = now;
-      if (m.type === SHEEP + 1)
-        p.send('InventoryRemove', { item_type: item(62), item_count: 1 });
+
       this.drop(m.x, m.y, item([66, 122, 134][m.type - SHEEP]));
     } else if (damage > 0 && damage <= 32767)
       m.health = Math.max(0, m.health - damage);
@@ -353,6 +354,13 @@ export class Life {
     if (kind === 'BugRemove') {
       const bug = this.bugs.get(d.id);
       if (!bug || distance(bug, p.profile) > 2 * TILE + 48) return;
+      if (d.reason === -127) {
+        if (
+          !p.bag.has(item(87)) ||
+          !p.bag.exchange([], [[item(bug.type === -128 ? 88 : 89), 1]])
+        )
+          return;
+      } else if (d.reason !== -125) return;
       this.bugs.delete(d.id);
       this.world.broadcast(
         kind,
@@ -390,8 +398,12 @@ export class Life {
       kind === 'CollectableSpawn' &&
       Number.isInteger(d.x) &&
       Number.isInteger(d.y) &&
+      d.y >= 0 &&
+      d.y < PIXELS &&
       distance(p.profile, d) < 160 &&
-      Number.isInteger(d.vel_init)
+      Number.isInteger(d.vel_init) &&
+      stackSize(d.count) &&
+      p.bag.spend(d.item_type, d.count)
     )
       this.drop(d.x, d.y, d.item_type, d.count, clamp(d.vel_init, -240, 240));
   }
@@ -448,13 +460,15 @@ export class Life {
       this.fall(b, d, dt);
       d.vx *= d.vy === 0 ? 0.3 : 0.94;
       if (now >= d.ready) {
-        const target = players.find(
-          (p) =>
+        // A full bag must not prevent the next nearby player picking it up.
+        for (const p of players)
+          if (
             !p.dead &&
             Math.abs(deltaX(p.profile.x, b.x)) <= 90 &&
-            Math.abs(p.profile.y + 20 - b.y) <= 105,
-        );
-        if (target) this.removeDrop(id, target);
+            Math.abs(p.profile.y + 20 - b.y) <= 105 &&
+            this.removeDrop(id, p)
+          )
+            break;
       }
     }
     for (const m of this.mobs.values()) {

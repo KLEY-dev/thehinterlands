@@ -34,7 +34,7 @@ async function open(mf, url = endpoint) {
       Upgrade: 'websocket',
       'X-World-Password': 'private',
       'X-Hinterlands-Entities': '2',
-      'X-Hinterlands-Protocol': '3',
+      'X-Hinterlands-Protocol': '4',
     },
   });
   assert.equal(res.status, 101);
@@ -70,11 +70,31 @@ async function login(mf, key, name, url) {
   await session.wait('Finished');
   return session;
 }
-function runtime() {
+// Give existing gameplay scenarios supplies from an in-memory test harness,
+// never a profile field or a client-accessible grant endpoint.
+function supplies(p) {
+  p.bag.exchange(
+    [],
+    [
+      1, 2, 3, 16, 18, 20, 59, 60, 62, 65, 131, 117, 118, 119, 130, 180, 187,
+    ].map((i) => [i - 32768, 20]),
+  );
+}
+function runtime(stocked = false) {
   return new Miniflare({
     modules: true,
     modulesRules: [{ type: 'ESModule', include: ['**/*.js'] }],
     scriptPath: 'worker/index.js',
+    ...(stocked
+      ? {
+          script: `import { World } from './world.js';
+      import main, {HinterlandsWorld} from './index.js';
+      const login=World.prototype.login;
+      World.prototype.login=function(p,d){login.call(this,p,d);(${supplies})(p);};
+      export {HinterlandsWorld};export default main;`,
+          scriptPath: 'worker/scenario.js',
+        }
+      : {}),
     compatibilityDate: '2026-03-01',
     compatibilityFlags: ['nodejs_compat'],
     durableObjects: {
@@ -85,12 +105,12 @@ function runtime() {
 }
 
 test('workerd: two signed clients, world sync, authority, replay and reconnect', async (t) => {
-  const mf = runtime();
+  const mf = runtime(true);
   t.after(() => mf.dispose());
   const health = await mf.dispatchFetch('https://example.test/health');
   const info = await health.json();
   assert.equal(info.online, 0);
-  assert.equal(info.protocol, 'cloud-3');
+  assert.equal(info.protocol, 'cloud-4');
   assert.equal(
     (await mf.dispatchFetch(endpoint, { headers: { Upgrade: 'websocket' } }))
       .status,
@@ -210,6 +230,7 @@ test('cold world rebuilds edited terrain, claims, team and position from SQLite'
     return p;
   }
   const p = connect();
+  supplies(p);
   world.receive(p, frame('PlayerTeamChange', { new_team: 2 }));
   world.receive(p, frame('QuadOwnClaim', { x_pos: 8, y_pos: 7 }));
   world.receive(
@@ -273,7 +294,7 @@ test('cold world rebuilds edited terrain, claims, team and position from SQLite'
 });
 
 test('workerd: shared plants, drops, mob hits, equipment and chest operations', async (t) => {
-  const mf = runtime();
+  const mf = runtime(true);
   t.after(() => mf.dispose());
   const a = await login(mf, pair(), 'A'),
     b = await login(mf, pair(), 'B');
@@ -320,7 +341,10 @@ test('workerd: shared plants, drops, mob hits, equipment and chest operations', 
     armor_pos: 11,
     player_id: 15,
   });
-  assert.equal((await a.wait('ItemHeldChanged')).player_id, b.id);
+  assert.equal(
+    (await a.wait('ItemHeldChanged', (m) => m.armor_pos === 11)).player_id,
+    b.id,
+  );
   b.send('ItemPlaceInWorld', {
     x: 9024,
     y: 18912,
@@ -372,6 +396,7 @@ test('claim boundary protects trees and storage; grass grows and pickups resolve
     const send = (kind, d) => w.receive(p, frame(kind, d));
     send('Login', {});
     send('Login', response(pair(), name, p.nonce));
+    supplies(p);
     return {
       send,
       received,
@@ -505,6 +530,7 @@ async function localGame(t) {
   const send = (kind, data) => world.receive(p, frame(kind, data));
   send('Login', {});
   send('Login', response(pair(), 'Miner', p.nonce));
+  supplies(p);
   return { world, p, send, out, reload: () => new World(sql) };
 }
 
@@ -599,11 +625,7 @@ test('host size, HP, depth, loot, animal products and fish damage', async (t) =>
       tar + product,
     );
   }
-  assert.ok(
-    out.includes(
-      frame('InventoryRemove', { item_type: tar + 62, item_count: 1 }),
-    ),
-  );
+  assert.equal(p.bag.state.slots.find((s) => s[0] === tar + 62)[1], 19);
   const [fish] = world.life.fish.values();
   assert.equal(fish.size, 2);
   Object.assign(p.profile, { x: fish.x, y: fish.y });
@@ -639,7 +661,7 @@ const attack = (from, to, damage = 25) =>
   from.send('PlayerPVPDamage', { id: to.id, id_damager: 99, dir: 1, damage });
 
 test('workerd: targeted PvP, contact, chat privacy and late-join gear/pose/stats', async (t) => {
-  const mf = runtime();
+  const mf = runtime(true);
   t.after(() => mf.dispose());
   const a = await login(mf, pair(), 'Archer'),
     b = await login(mf, pair(), 'Knight');
@@ -656,14 +678,17 @@ test('workerd: targeted PvP, contact, chat privacy and late-join gear/pose/stats
   a.send('PlayerUpdateUDP', { ...spawn, dir: -1, id_player: 99 });
   a.send('PlayerUpdateTCP', { ...pose, id_player: 99 });
   a.send('PlayerStats', { ...stats, id: 99 });
-  a.send('PlayerBuff', { type: -122, char_id: 99 });
+  a.send('BagAction', { op: 'equip', a: 26, b: -32768 + 180 });
   a.send('ItemHeldChanged', {
     player_id: 99,
     armor_pos: 10,
     item_held: -32768 + 117,
   });
   assert.deepEqual(await b.wait('PlayerBuff'), { type: -122, char_id: a.id });
-  assert.equal((await b.wait('ItemHeldChanged')).player_id, a.id);
+  assert.equal(
+    (await b.wait('ItemHeldChanged', (m) => m.armor_pos === 10)).player_id,
+    a.id,
+  );
   const c = await login(mf, pair(), 'Observer');
   const player = await c.wait('PlayerInitial', (m) => m.id === a.id);
   assert.equal(player.wings_equipped, -122);
@@ -769,7 +794,7 @@ test('workerd: concurrent hits, kill attribution, duplicate death, revival and I
 });
 
 test('workerd: ranged hits require matching shots, scoped to shooter, consumed and removed', async (t) => {
-  const mf = runtime();
+  const mf = runtime(true);
   t.after(() => mf.dispose());
   const a = await login(mf, pair(), 'Shooter'),
     b = await login(mf, pair(), 'Target');
@@ -861,7 +886,7 @@ test('combat across seam, missed shot expiry and one-use long-distance bed respa
 });
 
 test('workerd: shared doors, signs, revoked access and removing someone else’s bed', async (t) => {
-  const mf = runtime();
+  const mf = runtime(true);
   t.after(() => mf.dispose());
   const owner = await login(mf, pair(), 'Builder'),
     guest = await login(mf, pair(), 'Visitor');
@@ -966,4 +991,218 @@ test('a cross-claim chest rechecks all four tiles after editor access changes', 
   send('ChestRequestItems', { chest_id: 1 });
   const data = JSON.parse(out.at(-1).split('\n')[1]);
   assert.equal(data.item_count[0], 3);
+});
+
+const item = (offset) => -32768 + offset;
+const count = (bag, id) =>
+  bag.nums.reduce((n, v, i) => n + (v === item(id) ? bag.counts[i] : 0), 0);
+test('workerd: private bags, no offline gear, no client grants or cross-world imports', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  assert.equal(
+    (
+      await mf.dispatchFetch(endpoint, {
+        headers: {
+          Upgrade: 'websocket',
+          'X-World-Password': 'private',
+          'X-Hinterlands-Protocol': '3',
+        },
+      })
+    ).status,
+    426,
+  );
+  const key = pair(),
+    alice = await open(mf),
+    packet = response(key, 'Alice', alice.nonce);
+  Object.assign(packet.profile, {
+    hair_sel: 3,
+    chest_sel: 1,
+    head_equipped: item(161),
+    wings_equipped: -122,
+    money: 9999,
+    items: [item(7)],
+  });
+  alice.send('Login', packet);
+  await alice.wait('Finished');
+  const original = await alice.wait('Bag');
+  assert.equal(original.money, 0);
+  assert.equal(count(original, 7), 0);
+  assert.equal(original.gear[0], item(0));
+  const friend = await login(mf, pair(), 'Friend');
+  const view = await friend.wait('PlayerInitial');
+  assert.equal(view.hair_sel, 3);
+  assert.equal(view.chest_sel, 1);
+  assert.equal(view.head_equipped, item(0));
+  assert.equal(view.wings_equipped, -121);
+  await friend.wait('Bag');
+  alice.send('Bag', { ...original, money: 9999 });
+  alice.send('InventoryAdd', { item_type: item(7), item_count: 999 });
+  for (const [kind, data] of [
+    ['BagAction', { op: 'equip', a: 0, b: item(161) }],
+    ['BagAction', { op: 'craft', a: item(11), b: 999 }],
+    ['BagAction', { op: 'delete', a: item(22), b: -10 }],
+    [
+      'CollectableSpawn',
+      { x: 9011, y: 18923, item_type: item(7), count: 3, vel_init: 0 },
+    ],
+    ['ItemPlaceInWorld', { x: 9011, y: 18923, type: item(60) }],
+    [
+      'ProjectileSpawn',
+      { x: 9011, y: 18923, type: item(118), angle: 0, power: 127, id: 1 },
+    ],
+  ]) {
+    alice.send(kind, data);
+    assert.deepEqual(await alice.wait('Bag'), original);
+  }
+  alice.send('BagAction', { op: 'delete', a: item(22), b: 3 });
+  assert.equal(count(await alice.wait('Bag'), 22), 1);
+  const other = await login(mf, key, 'Alice', endpoint + '?world=legacy');
+  assert.deepEqual(await other.wait('Bag'), original);
+  alice.socket.close();
+  await friend.wait('PlayerDisconnect');
+  assert.ok(
+    !friend.messages.some(([kind]) =>
+      [
+        'Bag',
+        'CollectableSpawn',
+        'ItemPlaceInWorld',
+        'ProjectileSpawn',
+      ].includes(kind),
+    ),
+  );
+  for (const [account, name, torches] of [
+    [key, 'Second', 4],
+    [pair(), 'Alice', 4],
+    [key, ' ALICE ', 1],
+  ]) {
+    const session = await login(mf, account, name);
+    assert.equal(count(await session.wait('Bag'), 22), torches);
+    session.socket.close();
+    await friend.wait('PlayerDisconnect');
+  }
+  friend.socket.close();
+  other.socket.close();
+});
+
+test('SQLite: restart without logout retains crafted, equipped, held and traded items, slots and gold', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite'),
+    { World } = await import('./world.js');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const key = pair();
+  function connect() {
+    const w = new World({ exec: (q, ...args) => db.prepare(q).all(...args) }),
+      out = [];
+    const p = w.connect({ send: (m) => out.push(m) });
+    const send = (kind, data) => w.receive(p, frame(kind, data));
+    send('Login', {});
+    send('Login', response(key, 'Miner', p.nonce));
+    const bag = () =>
+      JSON.parse(
+        out
+          .filter((m) => m.startsWith('Bag\n'))
+          .at(-1)
+          .split('\n')[1],
+      );
+    return {
+      w,
+      p,
+      bag,
+      send,
+      act: (op, a, b = 1) => send('BagAction', { op, a, b }),
+    };
+  }
+  const { w, p, bag, send, act } = connect();
+  const pos = w.life.villagers()[0];
+  Object.assign(p.profile, { x: pos.x, y: pos.y });
+  w.life.drop(pos.x, pos.y, item(13), 15);
+  w.life.drop(pos.x, pos.y, item(160), 101);
+  for (const id of [...w.life.drops.keys()]) w.life.removeDrop(id, p);
+  act('craft', item(19), 999);
+  assert.equal(count(bag(), 19), 1);
+  assert.equal(count(bag(), 13), 5);
+  act('craft', item(136));
+  assert.equal(count(bag(), 136), 0);
+  send('ItemPlaceInWorld', { x: Math.round(pos.x), y: pos.y, type: item(19) });
+  act('craft', item(136));
+  assert.equal(count(bag(), 136), 1);
+  assert.equal(count(bag(), 13), 1);
+  act('equip', 0, item(136));
+  act('equip', 27, item(25));
+  act('quick', 1);
+  act('move', 1, 0);
+  act('sell', item(13));
+  act('buy', item(63));
+  act('use', item(63));
+  const saved = bag();
+  assert.equal(saved.money, 56);
+  assert.equal(count(saved, 62), 1);
+  assert.equal(count(saved, 63), 0);
+  assert.equal(saved.nums[0], item(25));
+  assert.equal(saved.gear[27], item(25));
+  assert.equal(saved.gear[0], item(136));
+  assert.equal(saved.quick, 1);
+  const back = connect();
+  assert.deepEqual(back.bag(), saved);
+  assert.equal(back.p.profile.head_equipped, item(136));
+  back.act('delete', item(136));
+  assert.equal(back.bag().gear[0], item(0));
+});
+
+test('chest moves conserve stacks on duplicate withdrawals, rejected deposits and full bags', async (t) => {
+  const { p, world, send } = await localGame(t);
+  send('ItemPlaceInWorld', { x: 9024, y: 18880, type: item(60) });
+  const chest = { chest_id: 1 };
+  send('ChestRequestItems', chest);
+  const slot = { ...chest, chest_pos: 0, item_num: item(22), item_count: 4 };
+  const contents = () =>
+    JSON.parse(
+      world.sql.exec('SELECT contents FROM fixtures WHERE id=1')[0].contents,
+    );
+  send('ChestAddItem', slot);
+  send('ChestAddItem', slot);
+  assert.equal(p.bag.has(item(22)), false);
+  assert.deepEqual(contents()[0], [item(22), 4]);
+  send('ChestRemoveItemCount', slot);
+  send('ChestRemoveItemCount', slot);
+  assert.deepEqual(
+    p.bag.state.slots.find(([id]) => id === item(22)),
+    [item(22), 4],
+  );
+  send('ChestAddItem', slot);
+  while (p.bag.state.slots.length < 100)
+    assert.ok(p.bag.exchange([], [[item(1), 999]]));
+  send('ChestRemoveAll', chest);
+  assert.deepEqual(contents()[0], [item(22), 4]);
+  assert.equal(p.bag.has(item(22)), false);
+});
+
+test('workerd: mine, collect exactly once, reconnect and spend only the mined block', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const key = pair(),
+    miner = await login(mf, key, 'Digger');
+  const tile = { x: 270 * TILE + 16, y: 577 * TILE + 16 };
+  await miner.wait('Bag');
+  miner.send('PlayerUpdateUDP', { ...tile, y: tile.y + 16 });
+  const edit = (p, type) => p.send('TileSetTypeFG', { ...tile, type });
+  edit(miner, -127);
+  edit(miner, AIR);
+  await miner.wait('CollectableCollected');
+  assert.equal(
+    count(await miner.wait('Bag', (bag) => count(bag, 1) > 0), 1),
+    1,
+  );
+  const observer = await login(mf, pair(), 'Observer');
+  miner.socket.close();
+  await observer.wait('PlayerDisconnect');
+  const back = await login(mf, key, 'Digger');
+  assert.equal(count(await back.wait('Bag'), 1), 1);
+  edit(back, -127);
+  assert.equal(count(await back.wait('Bag'), 1), 0);
+  await observer.wait('TileSetTypeFG', (m) => m.type === -127);
+  back.send('TileSetTypeFG', { ...tile, y: tile.y + TILE, type: -127 });
+  assert.equal((await back.wait('TileSetTypeFG')).type, AIR);
+  back.socket.close();
+  observer.socket.close();
 });

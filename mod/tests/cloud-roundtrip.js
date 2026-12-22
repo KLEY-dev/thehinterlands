@@ -11,6 +11,13 @@ const messages = [];
 const session = world.connect({ send: (msg) => messages.push(msg) });
 session.nonce = Buffer.from(Array.from({ length: 32 }, (_, i) => i - 16));
 world.receive(session, readFileSync(0, 'utf8'));
+session.bag.exchange(
+  [],
+  [
+    [-32708, 1],
+    [-32706, 1],
+  ],
+);
 world.receive(session, frame('QuadOwnClaim', { x_pos: 3, y_pos: 4 }));
 world.receive(
   session,

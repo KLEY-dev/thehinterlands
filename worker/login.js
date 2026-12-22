@@ -63,22 +63,7 @@ export function character(input, identity, id, team, pos) {
     const n = input[field];
     profile[field] = Number.isInteger(n) && n >= 0 && n <= 32767 ? n : 0;
   }
-  profile.wings_equipped = input.wings_equipped === -122 ? -122 : -121;
-  for (const field of [
-    'hair_sel',
-    'chest_sel',
-    'mainhand_equipped',
-    'offhand_equipped',
-    'head_equipped',
-    'chest_equipped',
-    'legs_equipped',
-    'feet_equipped',
-    'back_equipped',
-    'hands_equipped',
-    'neck_equipped',
-    'shoulders_equipped',
-    'waist_equipped',
-  ]) {
+  for (const field of ['hair_sel', 'chest_sel']) {
     const n = input[field] ?? 0;
     if (!Number.isInteger(n) || n < -32768 || n > 32767)
       throw Error('Invalid character');

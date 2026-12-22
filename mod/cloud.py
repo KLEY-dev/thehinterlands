@@ -20,7 +20,14 @@ OUTBOUND = (
 ).split()
 
 
+INBOUND.append("Bag")
+OUTBOUND.remove("ItemHeldChanged")  # bagChanges sends the actual changed slots
+OUTBOUND.append("BagAction")
+
+
 def descriptor(kind):
+    if kind in ("Bag", "BagAction"):
+        return "Lcom/ackmi/the_hinterlands/networking2/" + kind + ";"
     if kind == "Login":
         return "@Login"
     if kind == "OwnedQuadNetwork":
@@ -44,6 +51,25 @@ def codec():
 .end method
 .method public static encode(@JsonLjava/lang/Object;)@Str
     .locals 2
+"""
+    # Only the cloud serializer sees this login. Never disclose offline gear.
+    code += """    instance-of v0, p1, @Login
+    if-eqz v0, :clean
+    move-object v0, p1
+    check-cast v0, @Login
+    iget-object v0, v0, @Login->profile:@Initial
+    if-eqz v0, :clean
+    const/16 v1, -0x8000
+"""
+    for (
+        name
+    ) in (
+        "head chest legs feet back hands neck shoulders waist mainhand offhand".split()
+    ):
+        code += f"    iput-short v1, v0, @Initial->{name}_equipped:S\n"
+    code += """    const/16 v1, -121
+    iput-byte v1, v0, @Initial->wings_equipped:B
+    :clean
 """
     for kind in OUTBOUND:
         code += f"""    instance-of v0, p1, {descriptor(kind)}

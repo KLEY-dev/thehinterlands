@@ -268,6 +268,10 @@ methods = (
     + routine(player, "DamageByPlayer(")
     + routine(player, "SetAlive()V")
     + stats
+    + routine(player, "bagRequest(")
+    + routine(player, "bagChanges(")
+    + routine(player, "bagSlot(")
+    + routine(player, "applyBag(")
 )
 fields = set(re.findall(r"L" + player + r";->(\w+:[^\s]+)", methods))
 fields.update(["blocked:Z", "kills:S", "deaths:S", "id_byte:B"])
@@ -295,4 +299,40 @@ extra += f""".method public GetName()Ljava/lang/String;
  return-object v0
 .end method
 """
+asset = g + "externalfiles/Items$Item_2015_30_04"
+extra += f""".method public SetItemHeld(L{asset};)V
+ .locals 0
+ iput-object p1,p0,L{player};->item_held:L{asset};
+ return-void
+.end method
+"""
 stub(player, "name team device_hashkey paid_version", extra=extra + methods)
+
+# Decode the original Kryo item table without creating rendering resources.
+asset_fields = re.findall(r"^\.field public (\w+):(\S+)", source(asset), re.M)
+stub(
+    asset,
+    " ".join(k for k, v in asset_fields),
+    extra=".field public skeleton_scale_last:F\n",
+)
+for k, desc in asset_fields:
+    if desc.lstrip("[").startswith("Lcom/"):
+        name = desc.lstrip("[")[1:-1]
+        if name != asset:
+            stub(name)
+stub(d + "graphics/Color", "a b g r")
+
+for packet in ["Bag", "BagAction"]:
+    write(n + packet, source(n + packet))
+stub(g + "externalfiles/ExternalAssetManager", "items_hash", "GetItem")
+stub(g + "tools/InventoryItems", "item_nums item_count", "SetBoth")
+stub(
+    n + "Cloud",
+    extra=f""".field public sent:Ljava/lang/Object;
+.method public send(Ljava/lang/Object;)V
+ .locals 0
+ iput-object p1,p0,L{n}Cloud;->sent:Ljava/lang/Object;
+ return-void
+.end method
+""",
+)

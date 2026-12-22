@@ -40,7 +40,8 @@ export function projectile(world, p, kind, d) {
     y >= PIXELS ||
     distance(d, p.profile) > 300 ||
     p.shots.has(id) ||
-    p.shots.size >= 64
+    p.shots.size >= 64 ||
+    !p.bag.spend(type)
   )
     return;
   p.shots.set(id, {

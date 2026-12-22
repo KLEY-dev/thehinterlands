@@ -1,6 +1,8 @@
 """Exercise translated mod bytecode against in-memory preferences."""
 
 import sys
+from catalog import catalog
+from pathlib import Path
 import json
 import subprocess
 import jpype as j
@@ -240,6 +242,7 @@ writer = codec.json()
 hello = codec.decode(reader, "Login", json.dumps({"nonce": list(range(-16, 16))}))
 profile = C(n + "RegisterClassesForKryo$PlayerInitial")()
 profile.name = "Cloud Fox"
+profile.head_equipped = -32768 + 161
 profile.colors_customization = j.JArray(j.JInt)([123] * 7)
 kind, body = str(codec.encode(writer, Auth.sign(first, hello.nonce, profile))).split(
     "\n", 1
@@ -252,6 +255,7 @@ assert (
     and len(packet["profile"]["colors_customization"]) == 7
 )
 assert "class" not in packet
+assert packet["profile"]["head_equipped"] == -32768
 chunk = codec.decode(
     reader,
     "QuadWithRects",
@@ -311,7 +315,33 @@ assert packets["CollectableSpawn"].count > 0
 assert packets["TreeNetwork"].height_tiles >= 2
 assert packets["EnemySpawned"].size in (1, 2, 3)
 assert packets["TroutSpawned"].size == 2
-assert packets["InventoryRemove"].item_type == -32768 + 62
+assert catalog() == Path("worker/catalog.js").read_text()
+bag = packets["Bag"]
+assert len(bag.nums) == 100 and -32706 not in bag.nums
+miner = C(g + "entities.PlayerNew")()
+miner.eam = C(g + "externalfiles.ExternalAssetManager")()
+miner.eam.items_hash = C("java.util.HashMap")()
+for index in range(214):
+    obj = C(g + "externalfiles.Items$Item_2015_30_04")()
+    obj.id = -32768 + index
+    miner.eam.items_hash.put(j.JShort(obj.id), obj)
+miner.items = C(g + "tools.InventoryItems")()
+miner.bagServer = C(n + "Cloud")()
+miner.money = 100000
+miner.applyBag(bag)
+assert (
+    miner.money == 0
+    and miner.items.item_count[3] == 4
+    and miner.item_held.id == -32768 + 24
+)
+assert miner.chest_equipped.id == -32768 + 140 and miner.head_equipped.id == -32768
+miner.bagChanges()
+assert miner.bagServer.sent is None
+miner.mainhand_equipped = miner.item_held
+miner.bagChanges()
+k, body = str(codec.encode(writer, miner.bagServer.sent)).split("\n")
+assert k == "BagAction" and json.loads(body) == dict(op="equip", a=10, b=-32768 + 24)
+print("JVM authoritative bag restore, equipment delta and item catalog passed")
 assert packets["LiveStockSpawned"].size == 2
 assert packets["LiveStockUpdateTCP"].health == 100
 assert packets["LiveStockSpawned"].type in (-128, -127, -126)

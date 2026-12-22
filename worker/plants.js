@@ -127,6 +127,7 @@ export class Plants {
         this.world.terrain.get(x, y, true) !== AIR
       )
         return;
+      if (!p.bag.spend(item(seeds[type]))) return;
       const sapling = plant(x, y, type, false);
       this.save(pos, sapling);
       this.world.broadcast('TreeNetwork', this.packet(sapling), null, chunk);

@@ -3,6 +3,7 @@
 import sys
 import handshake
 import cloud
+import inventory
 from pathlib import Path
 
 root = Path(sys.argv[1]) / "smali/com/ackmi/the_hinterlands"
@@ -321,3 +322,4 @@ for path, text, reg, count in [
 
 handshake.install(file, replace, expand)
 cloud.install(root, aliases, expand, replace)
+inventory.install(root, aliases, expand, replace)

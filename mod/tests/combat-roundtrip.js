@@ -24,7 +24,12 @@ const peers = [1, 2].map((id) => {
 });
 for await (const line of createInterface({ input: process.stdin })) {
   const [id, frames] = JSON.parse(line);
-  for (const frame of frames) world.receive(peers[id - 1], frame);
+  for (const frame of frames) {
+    const p = peers[id - 1];
+    world.receive(p, frame);
+    if (frame.startsWith('Login\n') && p.bag)
+      p.bag.exchange([], [[-32768 + 118, 1]]);
+  }
   console.log(JSON.stringify(messages.splice(0)));
 }
 db.close();
