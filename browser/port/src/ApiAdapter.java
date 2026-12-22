@@ -27,6 +27,9 @@ final class ApiAdapter extends ClassRemapper {
                     owner.equals("java/lang/Class") && (name.equals("getConstructor") || name.equals("getDeclaredConstructor"))) {
                     visitInsn(POP); visitInsn(ICONST_0); visitTypeInsn(ANEWARRAY, "java/lang/Class");
                 }
+                if (className.endsWith("/externalfiles/ExternalAssetManager") && owner.equals("com/esotericsoftware/kryo/Kryo") && name.equals("readObject")) {
+                    api("table","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;"); return;
+                }
                 switch (owner + "." + name + desc) {
                 case "com/badlogic/gdx/Input.setCatchBackKey(Z)V":
                     api("catchBack","(Lcom/badlogic/gdx/Input;Z)V"); return;

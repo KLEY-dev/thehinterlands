@@ -4,7 +4,7 @@ repositories {
 }
 sourceSets.main.java {
     srcDirs = ['src', '../../ios/src']
-    include 'Parity.java', 'ApiAdapter.java', 'BrowserApi.java', 'GameReflection.java', 'Lifecycle.java', 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java'
+    include 'Catalog.java', 'Parity.java', 'ApiAdapter.java', 'BrowserApi.java', 'GameReflection.java', 'Lifecycle.java', 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java'
 }
 compileJava.source(fileTree("../../mod/backup") { include "CloudMotion.java" })
 dependencies {
@@ -24,8 +24,13 @@ tasks.register('compileWeb', JavaExec) {
     args '../../ios/build/portable/game.jar', 'build/offline.jar'
     classpath = sourceSets.main.runtimeClasspath
 }
+tasks.register('exportCatalog', JavaExec) {
+    dependsOn classes
+    mainClass = 'port.Catalog'
+    classpath = sourceSets.main.output + files('../../ios/build/portable/game.jar', '../../ios/build/portable/test-api.jar')
+}
 tasks.register('translate', JavaExec) {
-    dependsOn compileWeb
+    dependsOn compileWeb, exportCatalog
     mainClass = 'port.CompileWeb'
     classpath = sourceSets.main.runtimeClasspath
     classpath += files('build/offline.jar')

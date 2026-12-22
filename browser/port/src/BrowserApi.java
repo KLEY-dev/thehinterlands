@@ -21,11 +21,23 @@ public final class BrowserApi {
         if (name.contains("Unsafe")) throw new ClassNotFoundException(name);
         return Class.forName(name);
     }
-    // Match UUID.nameUUIDFromBytes for the original Teams world identifier.
     public static String readFile(String path) {
         var file = Gdx.files.internal(path);
         return file.exists() ? file.readString("UTF-8") : "";
     }
+    public static Object table(Object kryo, Object input, Class<?> type) {
+        String name = type.getComponentType().getName();
+        String key;
+        if (name.endsWith("Tiles$Tile_2015_30_04")) key = "tiles";
+        else if (name.endsWith("Items$Item_2015_30_04")) key = "items";
+        else throw new IllegalArgumentException(name);
+        var json = new com.badlogic.gdx.utils.Json();
+        json.setTypeName(null);
+        Object records = json.fromJson(type, Gdx.files.internal(key + ".json").readString("UTF-8"));
+        System.out.println("HinterLands: " + key + " " + java.lang.reflect.Array.getLength(records));
+        return records;
+    }
+    // Match UUID.nameUUIDFromBytes for the original Teams world identifier.
     public static String worldId(byte[] bytes) {
         MD5Digest digest = new MD5Digest();
         digest.update(bytes, 0, bytes.length);
