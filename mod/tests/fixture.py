@@ -431,3 +431,70 @@ stub(
 .end method
 """,
 )
+
+# Actual server-row constructor and status application, with no network or GL.
+menu = g + "ui/newmenus/server_list/"
+write(menu + "ServerInfo", source(menu + "ServerInfo"))
+status = g + "CloudStatus"
+stub(
+    status,
+    extra=""".field public online:I
+.field public capacity:I
+.field public ping:I
+.field public locked:Z
+.field public done:Z
+.method public start()V
+ .locals 0
+ return-void
+.end method
+""",
+)
+browser = menu + "ServerList"
+stub(
+    browser,
+    "servers_info2 bookmark status server_updated",
+    "addCloud pollCloud",
+    extra="""
+.method public ShowServers(Ljava/lang/Boolean;)V
+ .locals 0
+ return-void
+.end method
+""",
+)
+write(
+    browser,
+    (test / (browser + ".smali"))
+    .read_text()
+    .replace(".method private ", ".method public "),
+)
+# Run the original dimension and health calculations without Spine setup.
+stub(
+    g + "TheHinterLandsConstants",
+    extra="""
+.method public static GetTileHeight()I
+ .locals 1
+ const/16 v0, 32
+ return v0
+.end method
+""",
+)
+for kind in ("LiveStock", "Trout"):
+    name = g + "entities/mobs/" + kind
+    defaults = routine(name, "SetDefaults()V")
+    stop = defaults.index("->health_max:S")
+    defaults = defaults[: defaults.index("\n", stop)] + "\n return-void\n.end method\n"
+    sizes = "size" if kind == "LiveStock" else "size_x size_y"
+    stub(
+        name,
+        sizes + " size_pos scale_draw motion",
+        "cloudMove renderx rendery",
+        parent=entity,
+        extra="""
+.field public width_tiles:I
+.field public height_tiles:I
+.field public health_max:S
+.field public static HEALTHS:[S
+""" + defaults,
+    )
+    path = test / (name + ".smali")
+    path.write_text(path.read_text().replace(".method private ", ".method public "))

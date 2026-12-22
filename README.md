@@ -2,13 +2,13 @@
 
 **[Download Hinterlands.apk](./Hinterlands.apk?raw=true)** — the only APK to install for both Cloudflare multiplayer and LAN. Future updates replace this file.
 
-**Cloud-4 update:** Install this APK over the previous test build on each phone, and deploy the matching Worker. **Update in place. Do not uninstall or clear app data before making a verified backup.** Use `cloud` for the new 0.449 map or `cloud-old` for your existing Cloud-2 world. Earlier APKs cannot join a Cloud-4 world.
+**Cloud-4 v106 — HinterLands Cloud** is a side-by-side test build (`com.ackmi.hinterlands_cloud`) with a new signing certificate. **Keep v105 installed.** The new app uses separate private saves and a separate Android Keystore. To keep your character, claims and server inventory, make a verified backup in v105 and restore it in HinterLands Cloud **before playing**. Without a restore, the same name will be a different account. Deploy the matching Worker for animal physics. No world reset is required.
 
 ## Keep saves across an uninstall (Android 6+)
 
-1. Install this APK **over** the previous same-signed build. If Android refuses the update, stop: uninstalling the old copy first can permanently lose your saves and identity. A backup cannot reconstruct a key that is already gone.
-2. Save and exit the game, then reopen it. On the launch screen choose **Back up**, select a **new file in Documents** on your phone (not in an app-specific folder), and enter a strong, unique password of at least 12 characters twice. Wait for **Verified backup**. Keep the `.hlb` file and password separately. This is a manual snapshot; make another after playing. Keep the previous verified copy until the next one succeeds.
-3. After reinstalling, choose **Restore** before playing, select your own `.hlb` file, enter the password and confirm replacement. **Restore replaces local saves, game settings and the active login; it does not merge.** Back up any current data first. Tap **Close**, reopen and select **Play**. Check your characters and worlds. Use the same character name and world address to reconnect to your server inventory.
+1. Leave your working app and its data intact. Install the new app alongside it. Do not uninstall or clear data to resolve a signature error. A backup cannot reconstruct a key that is already gone.
+2. In the **old app**, save and exit the game, then reopen it. On the launch screen choose **Back up**, select a **new file in Documents** on your phone (not in an app-specific folder), and enter a strong, unique password of at least 12 characters twice. Wait for **Verified backup**. Keep the `.hlb` file and password separately. This is a manual snapshot; make another after playing. Keep the previous verified copy until the next one succeeds.
+3. In **HinterLands Cloud**, choose **Restore** before playing, select your own `.hlb` file, enter the password and confirm replacement. **Restore replaces local saves, game settings and the active login; it does not merge.** Back up any current data first. Tap **Close**, reopen and select **Play**. Check your characters and worlds. Use the same character name and world address to reconnect to your server inventory.
 
 The file covers the active survival and creative save tree (characters, offline inventories and local/hosted worlds), game preferences, LAN team records and an authorized recovery login. Cloud worlds, bags, claims and positions remain on the server, not in the file. Restored logins require an updated Worker or updated LAN host. The original login still works on the original installation. Never share the file and password: together they grant the same access. There is no password reset or remote revocation of an exported backup.
 
@@ -25,7 +25,9 @@ The project root contains the complete Worker project; there is no phone host, V
 
 ## Join and test
 
-On each updated device select **Multiplayer → Join** using the direct address input. Enter `cloud` or `thehinterlands.enclave-empire.workers.dev` (no scheme or path), leave the port at its default (cloud always uses 443), and enter the world password if configured. Use different character names. Do **not** choose Host. Try `/online` and `/helpworld`. If admission fails, check the health page, password, duplicate names, capacity, Android 6+ key support and Worker logs. The legacy game may show only a generic connection failure.
+Open **Multiplayer → Server Lists**, select **HinterLands Cloud** and tap **Connect**. The local bookmark does not require the original master server. Refresh checks `/health` over HTTPS for player count, capacity, password prompt and request time. Until the check succeeds the row has placeholder values (0/8, 0 ms, unlocked); the Worker still enforces its password. Turn off hide-empty/full/password filters if necessary. If the server is locked and the check fails, use direct join.
+
+Alternatively, use **Multiplayer → Join**. Enter `cloud` or `thehinterlands.enclave-empire.workers.dev` (no scheme or path), leave the port at its default (cloud always uses 443), and enter the world password if configured. Use different character names. Do **not** choose Host. Try `/online` and `/helpworld`. If admission fails, check the health page, password, duplicate names, capacity, Android 6+ key support and Worker logs. The legacy game may show only a generic connection failure.
 
 **Choose the same address on both phones.** `cloud` uses a fresh `classic-0449` Durable Object. `cloud-old` opens the previous `main` object (`/play?world=legacy`), with its original terrain, builds, chests, beds, positions, claims and teams. Both routes enforce the same password. The old spawn would be underground beneath the new ocean, so the two worlds keep separate saves; owners and editors do not carry over to the new map. Neither modifies LAN saves.
 
@@ -47,7 +49,7 @@ Each **world + verified installation key + character name** has its own 100-slot
 - The classic starting map includes two sandy shores with five cacti (tree type 6), streamed like other plants.
 - Mine foreground/background blocks, cut trees, harvest fruit and replant. Felling a tree releases one log per trunk tile and individual fruit from the crown. The Worker alternates left/right launches and varies their speeds so a whole harvest cannot get the same throw. Drops have a 1.25-second pickup delay. Craft logs into boards; eat tree or cactus fruit to get seeds. Exposed surface dirt can regrow grass. Walk up to dropped items to pick them up, or drop a stack for another player. Loose items expire after five minutes or when the last player leaves. Store valuables in a chest.
 - Basic chests have 40 slots. Open one on two devices, add and move stacks, close it, then reconnect and check the contents. A nonempty chest must be emptied before removal. Claims also protect trees, fixtures and chest access. Team membership alone does not grant access.
-- The Worker sends enemies, livestock, insects, trout and the three built-in NPCs. Sheep, cows, chickens and trout spawn at size 2 (100 HP). Try shearing, milking with a bottle, collecting eggs, and fighting bats and tars. Small/medium/large HP: bat or regular tar 20/100/200, mud tar 40/200/400, stone tar 60/300/600. Enemy size odds vary with depth, type with time and depth. It also handles equipment updates, private chat, projectiles, PvP messages, player status, doors, signs and bed spawns.
+- The Worker sends enemies, livestock, insects, trout and the three built-in NPCs. Sheep, cows and chickens spawn at size 2 (70.4 × 70.4 pixels, 100 HP). Walking, jumping and knockback use the full rectangle at 20 ms steps. Healthy livestock pause to graze without removing grass. Trout keep spawn byte 2 but the APK constructor uses a 105.6 × 35.2 rectangle and 200 HP. Cloud livestock and trout interpolate ordinary movement over 100 ms for rendering only; large corrections snap. Hit detection still uses the latest game coordinates. Try shearing, milking with a bottle, collecting eggs, and fighting bats and tars. Small/medium/large HP: bat or regular tar 20/100/200, mud tar 40/200/400, stone tar 60/300/600. Enemy size odds vary with depth, type with time and depth. It also handles equipment updates, private chat, projectiles, PvP messages, player status, doors, signs and bed spawns.
 - World time starts at noon and pauses on last disconnect. Tree changes, placed objects, chest contents and bed assignments persist. Wild mobs and loose items are session state. The 10 Hz active simulation adds CPU, traffic and duration costs.
 
 ### Player combat and interaction
@@ -75,7 +77,7 @@ Each **world + verified installation key + character name** has its own 100-slot
 
 ## LAN / phone-hosted games
 
-Use **Hinterlands.apk on the host and every player** (Android 6.0+). This changes the in-app host, not independent servers. The test build uses the same APK signing certificate as Territories v1. That certificate is separate from the player keys.
+Use **Hinterlands.apk on the host and every player** (Android 6.0+). This changes the in-app host, not independent servers. APK signing certificates are separate from player keys.
 
 **Upgrade:** Back up first. V1's random IDs cannot prove ownership. V2 uses a separate host preference namespace. Old records are not imported or enforced; reclaim land and re-form teams with trusted players before reopening an existing world.
 
@@ -101,7 +103,7 @@ Use Python 3.11+, Java (JDK 8 javac or set `ECJ` to an Eclipse compiler jar supp
 export APKTOOL=/path/to/apktool_2.4.1.jar
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-23/android.jar"
 export DX_JAR="$ANDROID_HOME/build-tools/28.0.3/lib/dx.jar"
-python mod/build.py "$APKTOOL" /tmp/territories-unsigned.apk
+SIDE_BY_SIDE=1 python mod/build.py "$APKTOOL" /tmp/territories-unsigned.apk
 apksigner sign --ks /path/to/your.jks --out /tmp/territories.apk /tmp/territories-unsigned.apk
 apksigner verify --verbose /tmp/territories.apk
 ```

@@ -396,3 +396,46 @@ print("outbound action fields passed")
 from combat import exercise
 
 exercise(first, second, codec, miner.eam)
+
+browser = C(g + "ui.newmenus.server_list.ServerList")()
+browser.servers_info2 = C("java.util.ArrayList")()
+browser.addCloud()
+row = browser.servers_info2.get(0)
+assert (row.name, row.ip, row.port, row.pinged) == (
+    "HinterLands Cloud",
+    "cloud",
+    443,
+    True,
+)
+browser.status.online, browser.status.capacity, browser.status.ping = 4, 8, 33
+browser.status.locked = browser.status.done = True
+browser.pollCloud()
+assert (row.num_players, row.max_players, row.ping, row.pwd) == (4, 8, 33, True)
+assert browser.server_updated and browser.status is None
+for kind in ("LiveStock", "Trout"):
+    cls = C(g + "entities.mobs." + kind)
+    cls.HEALTHS = j.JArray(j.JShort)([20, 100, 200])
+    mob = cls()
+    if kind == "LiveStock":
+        mob.size = 2
+        dimensions = (70.4, 70.4, 100)
+    else:
+        mob.size_x, mob.size_y = 3, 1
+        dimensions = (105.6, 35.2, 200)
+    mob.SetDefaults()
+    assert (round(mob.width, 1), round(mob.height, 1), mob.health) == dimensions
+    mob.x, mob.y = 20, 30
+    assert mob.renderx() == 20 and mob.rendery() == 30
+    packet = C(n + "RegisterClassesForKryo$" + kind + "UpdateUDP")()
+    packet.x, packet.y = 26, 34
+    mob.cloudMove(packet)
+    assert mob.x == 20 and mob.y == 30
+    assert 20 <= mob.renderx() <= 26 and 30 <= mob.rendery() <= 34
+motion = C(g + "CloudMotion")()
+motion.update(22526, 0, 2, 8, 1)
+assert motion.sample(True, 50000001) == 0 and motion.sample(False, 50000001) == 4
+motion.update(2, 8, 10, 12, 50000001)
+assert motion.sample(True, 100000001) == 5 and motion.sample(False, 150000001) == 12
+motion.update(10, 12, 500, 5, 150000001)
+assert motion.sample(True, 150000001) == 500
+print("Cloud browser, original animal hitboxes and seam-safe interpolation passed")

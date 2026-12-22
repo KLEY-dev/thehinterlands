@@ -655,7 +655,9 @@ test('host size, HP, depth, loot, animal products and fish damage', async (t) =>
   const [fish] = world.life.fish.values();
   assert.equal(fish.size, 2);
   Object.assign(p.profile, { x: fish.x, y: fish.y });
-  send('MobDamage', { id: fish.id_byte, type: 2, damage: 99 });
+  assert.equal(fish.stateHealth, 200);
+  assert.ok(world.life.troutFits(fish.x, fish.y));
+  send('MobDamage', { id: fish.id_byte, type: 2, damage: 199 });
   assert.equal(fish.stateHealth, 1);
   assert.equal(fish.state, 16);
   send('MobDamage', { id: fish.id_byte, type: 2, damage: 1 });
@@ -1629,4 +1631,50 @@ test('knockback resolves the whole hitbox against walls and ceilings and wraps a
   life.knockBack(m, -1, 600);
   life.stepHit(m, 620);
   assert.equal(m.x, PIXELS - 16);
+});
+
+test('livestock walk with the original rectangle and fixed steps, jump at walls and graze without mining', async (t) => {
+  const {
+    world: { life, terrain },
+  } = await localGame(t);
+  const animal = () => ({
+    group: 'LiveStock',
+    type: -128,
+    size: 2,
+    state: 1,
+    health: 100,
+    dir: 1,
+    x: 320,
+    y: 320,
+    vy: 0,
+  });
+  let wall = false;
+  life.solid = (x, y) => y < 320 || (wall && x >= 416 && y < 352);
+  terrain.get = (_, row) => (row === 9 ? -126 : AIR);
+  const sheep = animal(),
+    cow = { ...animal(), type: -127 };
+  life.walkStock(sheep, 0.1);
+  for (let i = 0; i < 5; i++) life.walkStock(cow, 0.02);
+  assert.equal(sheep.x, cow.x);
+  assert.equal(sheep.x, 323.5);
+  assert.deepEqual([sheep.walk.width, sheep.walk.height], [70.4, 70.4]);
+  life.walkStock(sheep, 0.1);
+  assert.equal(sheep.walk.vx, 1.25);
+  wall = true;
+  assert.equal(life.stockFits(352, 320, 2), false);
+  for (let i = 0; i < 30 && !sheep.walk.wall; i++) life.walkStock(sheep, 0.02);
+  assert.equal(sheep.x, 416 - 70.4);
+  life.walkStock(sheep, 0.02);
+  assert.equal(sheep.y, 329.45);
+  wall = false;
+  for (let i = 0; i < 50; i++) life.walkStock(cow, 0.1);
+  assert.equal(cow.state, 0);
+  const grazing = cow.x;
+  for (let i = 0; i < 49; i++) life.walkStock(cow, 0.1);
+  assert.equal(cow.x, grazing);
+  life.walkStock(cow, 0.1);
+  assert.equal(cow.state, 1);
+  const chicken = { ...animal(), type: -126, x: PIXELS - 0.25 };
+  life.walkStock(chicken, 0.02);
+  assert.equal(chicken.x, 0.25);
 });
