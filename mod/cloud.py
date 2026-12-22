@@ -1,4 +1,5 @@
 """Only redirect explicit cloud joins. Normal TCP/UDP and local hosts remain intact."""
+import browser
 
 from pathlib import Path
 
@@ -150,6 +151,7 @@ def install(root, aliases, expand, replace):
         Socket="Lokhttp3/WebSocket;",
         KClient="Lcom/ackmi/basics/networking/kryonet/ClientMultiplayerKryo;",
     )
+    browser.install(root, aliases, expand, replace)
     (root / "networking2/Cloud.smali").write_text(
         expand(Path(__file__).with_name("Cloud.smali.in").read_text())
     )

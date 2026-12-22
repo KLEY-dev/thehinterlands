@@ -324,7 +324,14 @@ stub(
 )
 stub(
     entity,
-    extra=".field public state:B\n.field public health:S\n.field public dir:B\n",
+    fields="stunned stunned_timer stunned_delay damaged_now",
+    methods="Stunned",
+    extra=""".field public state:B
+.field public health:S
+.field public dir:B
+.field public vel:Lcom/badlogic/gdx/math/Vector2;
+.field public collision_B:Ljava/lang/Boolean;
+""" + "".join(f".method public {button}Stop()V\n .locals 0\n return-void\n.end method\n" for button in ("Left", "Right", "Up")),
     parent=rect,
 )
 stub(packet + "EnemyUpdateTCP", "id_entity state health", "UpdateEntity")
@@ -336,13 +343,20 @@ ctor = (
 )
 end = ctor.index(f"iput v4, p0, L{enemy};->damage:I")
 init = ctor[ctor.rindex("const/16 v4,", 0, end) : ctor.index("\n", end)]
+# Reuse the velocity constant from ObjectPhysical20's static initializer.
+physics = source(g + "physics/ObjectPhysical20")
+end_vel = physics.index("->VEL_PLAYER_DAMAGED:F")
+velocity = physics[physics.rindex("const/high16 v0,", 0, end_vel):].splitlines()[0]
 stub(
     enemy,
-    "rect_attack hit_a_player damage attack_dist_x ANIM_ATTACKING",
-    "HitPlayer UpdateAttackBox",
-    extra=f""".method public initDamage()V
+    "rect_attack hit_a_player damage attack_dist_x ANIM_ATTACKING x_dam y_dam",
+    "HitPlayer UpdateAttackBox Damage",
+    extra=f""".field public static VEL_PLAYER_DAMAGED:F
+.method public initDamage()V
  .locals 5
  {init}
+ {velocity}
+ sput v0, L{enemy};->VEL_PLAYER_DAMAGED:F
  return-void
 .end method
 """,
@@ -417,3 +431,70 @@ stub(
 .end method
 """,
 )
+
+# Actual server-row constructor and status application, with no network or GL.
+menu = g + "ui/newmenus/server_list/"
+write(menu + "ServerInfo", source(menu + "ServerInfo"))
+status = g + "CloudStatus"
+stub(
+    status,
+    extra=""".field public online:I
+.field public capacity:I
+.field public ping:I
+.field public locked:Z
+.field public done:Z
+.method public start()V
+ .locals 0
+ return-void
+.end method
+""",
+)
+browser = menu + "ServerList"
+stub(
+    browser,
+    "servers_info2 bookmark status server_updated",
+    "addCloud pollCloud",
+    extra="""
+.method public ShowServers(Ljava/lang/Boolean;)V
+ .locals 0
+ return-void
+.end method
+""",
+)
+write(
+    browser,
+    (test / (browser + ".smali"))
+    .read_text()
+    .replace(".method private ", ".method public "),
+)
+# Run the original dimension and health calculations without Spine setup.
+stub(
+    g + "TheHinterLandsConstants",
+    extra="""
+.method public static GetTileHeight()I
+ .locals 1
+ const/16 v0, 32
+ return v0
+.end method
+""",
+)
+for kind in ("LiveStock", "Trout"):
+    name = g + "entities/mobs/" + kind
+    defaults = routine(name, "SetDefaults()V")
+    stop = defaults.index("->health_max:S")
+    defaults = defaults[: defaults.index("\n", stop)] + "\n return-void\n.end method\n"
+    sizes = "size" if kind == "LiveStock" else "size_x size_y"
+    stub(
+        name,
+        sizes + " size_pos scale_draw motion",
+        "cloudMove renderx rendery",
+        parent=entity,
+        extra="""
+.field public width_tiles:I
+.field public height_tiles:I
+.field public health_max:S
+.field public static HEALTHS:[S
+""" + defaults,
+    )
+    path = test / (name + ".smali")
+    path.write_text(path.read_text().replace(".method private ", ".method public "))

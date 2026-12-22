@@ -80,7 +80,7 @@ function supplies(p) {
     ].map((i) => [i - 32768, 20]),
   );
 }
-function runtime(stocked = false) {
+function runtime(stocked = false, bindings = {}) {
   return new Miniflare({
     modules: true,
     modulesRules: [{ type: 'ESModule', include: ['**/*.js'] }],
@@ -100,7 +100,7 @@ function runtime(stocked = false) {
     durableObjects: {
       WORLDS: { className: 'HinterlandsWorld', useSQLite: true },
     },
-    bindings: { WORLD_PASSWORD: 'private' },
+    bindings: { WORLD_PASSWORD: 'private', ...bindings },
   });
 }
 
@@ -645,6 +645,7 @@ test('host size, HP, depth, loot, animal products and fish damage', async (t) =>
     assert.equal(m.health, 100);
     Object.assign(p.profile, { x: m.x, y: m.y });
     send('MobDamage', { id: m.id, type: 1, damage: -1 });
+    assert.ok(!m.hit);
     assert.equal(
       [...world.life.drops.values()].at(-1).packet.item_type,
       tar + product,
@@ -654,8 +655,11 @@ test('host size, HP, depth, loot, animal products and fish damage', async (t) =>
   const [fish] = world.life.fish.values();
   assert.equal(fish.size, 2);
   Object.assign(p.profile, { x: fish.x, y: fish.y });
-  send('MobDamage', { id: fish.id_byte, type: 2, damage: 99 });
+  assert.equal(fish.stateHealth, 200);
+  assert.ok(world.life.troutFits(fish.x, fish.y));
+  send('MobDamage', { id: fish.id_byte, type: 2, damage: 199 });
   assert.equal(fish.stateHealth, 1);
+  assert.equal(fish.state, 16);
   send('MobDamage', { id: fish.id_byte, type: 2, damage: 1 });
   assert.ok(!world.life.fish.has(fish.id_byte));
   const [enemy] = [...world.life.mobs.values()].filter(
@@ -1522,3 +1526,240 @@ test('natural diamonds only occur in deep stone; saved mining and building still
   assert.equal(back.get(418, 553, true), -116);
   assert.equal(back.get(418, 154, true), AIR);
 });
+
+test('classic shores stream all five vanilla cacti rooted in sand', async (t) => {
+  const { world, p, out } = await localGame(t);
+  for (const x of [281, 415]) {
+    Object.assign(p.profile, {
+      x: x * TILE,
+      y: world.terrain.surface(x) * TILE,
+    });
+    world.stream(p);
+  }
+  const plants = out
+    .filter((m) => m.startsWith('TreeNetwork\n'))
+    .map((m) => JSON.parse(m.split('\n')[1]))
+    .filter((m) => m.type === 6);
+  assert.deepEqual(
+    [...new Set(plants.map((m) => m.x_tile))].sort((a, b) => a - b),
+    [274, 281, 289, 415, 419],
+  );
+  for (const m of plants)
+    assert.equal(world.terrain.get(m.x_tile, m.y_tile - 1, true), -112);
+});
+
+test('MobDamage interrupts attacks, preserves the first stun deadline and relaunches in air', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const { life } = world;
+  const x = 3200,
+    y = 3200;
+  Object.assign(p.profile, { x, y });
+  life.populate = () => {};
+  life.solid = (_, py) => py < y;
+  life.mobs.clear();
+  const m = {
+    id: 42,
+    type: -32766,
+    group: 'Enemy',
+    size: 2,
+    state: 8,
+    x,
+    y,
+    dir: -1,
+    vy: 0,
+    health: 100,
+    hitAt: 0,
+  };
+  life.mobs.set(m.id, m);
+  let now = Date.now();
+  const start = now;
+  t.mock.method(Date, 'now', () => now);
+  const strike = (dir) =>
+    send('MobDamage', { id: 42, type: 0, damage: 10, dir, x: 0, y: 0 });
+  strike(1);
+  strike(-1);
+  assert.deepEqual([m.health, m.state, m.hit.vx, m.hit.vy], [90, 13, 42, 7]);
+  life.tick((now += 19));
+  assert.equal(m.x, x);
+  life.tick(++now);
+  assert.equal(m.x, x + 21);
+  assert.equal(m.y, y + 6.45);
+  assert.ok(
+    out.some(
+      (s) =>
+        s.startsWith('EnemyUpdateUDP\n') &&
+        JSON.parse(s.split('\n')[1]).x === x + 21,
+    ),
+  );
+  now = start + 480;
+  strike(-1);
+  assert.ok(m.x > x + 90);
+  assert.equal(m.hit.vx, -28);
+  const before = m.x;
+  life.tick((now += 20));
+  assert.equal(m.state, 13);
+  p.profile.x = x - 200;
+  life.tick((now += 100));
+  assert.equal(m.state, 0);
+  assert.ok(m.x < before - 60);
+  p.profile.x = m.x;
+  life.tick((now += 100));
+  assert.equal(m.state, 8);
+  life.tick((now = start + 1000));
+  assert.ok(!m.hit);
+  assert.equal(m.y, y);
+  p.profile.x = m.x;
+  life.tick((now += 100));
+  assert.equal(m.state, 8);
+});
+
+test('knockback resolves the whole hitbox against walls and ceilings and wraps at the seam', async (t) => {
+  const {
+    world: { life },
+  } = await localGame(t);
+  const m = { type: -128, group: 'LiveStock', size: 2, x: 320, y: 320, vy: 0 };
+  life.solid = (x, y) =>
+    y < 320 || y >= 416 || (x >= 416 && y >= 352 && y < 384);
+  life.knockBack(m, 1, 0);
+  assert.equal(m.state, 16);
+  life.stepHit(m, 200);
+  assert.equal(m.x, 416 - 70.4);
+  assert.ok(m.y <= 416 - 70.4);
+  life.stepHit(m, 600);
+  assert.equal(m.y, 320);
+  m.x = 5;
+  life.knockBack(m, -1, 600);
+  life.stepHit(m, 620);
+  assert.equal(m.x, PIXELS - 16);
+});
+
+test('livestock walk with the original rectangle and fixed steps, jump at walls and graze without mining', async (t) => {
+  const {
+    world: { life, terrain },
+  } = await localGame(t);
+  const animal = () => ({
+    group: 'LiveStock',
+    type: -128,
+    size: 2,
+    state: 1,
+    health: 100,
+    dir: 1,
+    x: 320,
+    y: 320,
+    vy: 0,
+  });
+  let wall = false;
+  life.solid = (x, y) => y < 320 || (wall && x >= 416 && y < 352);
+  terrain.get = (_, row) => (row === 9 ? -126 : AIR);
+  const sheep = animal(),
+    cow = { ...animal(), type: -127 };
+  life.walkStock(sheep, 0.1);
+  for (let i = 0; i < 5; i++) life.walkStock(cow, 0.02);
+  assert.equal(sheep.x, cow.x);
+  assert.equal(sheep.x, 323.5);
+  assert.deepEqual([sheep.walk.width, sheep.walk.height], [70.4, 70.4]);
+  life.walkStock(sheep, 0.1);
+  assert.equal(sheep.walk.vx, 1.25);
+  wall = true;
+  assert.equal(life.stockFits(352, 320, 2), false);
+  for (let i = 0; i < 30 && !sheep.walk.wall; i++) life.walkStock(sheep, 0.02);
+  assert.equal(sheep.x, 416 - 70.4);
+  life.walkStock(sheep, 0.02);
+  assert.equal(sheep.y, 329.45);
+  wall = false;
+  for (let i = 0; i < 50; i++) life.walkStock(cow, 0.1);
+  assert.equal(cow.state, 0);
+  const grazing = cow.x;
+  for (let i = 0; i < 49; i++) life.walkStock(cow, 0.1);
+  assert.equal(cow.x, grazing);
+  life.walkStock(cow, 0.1);
+  assert.equal(cow.state, 1);
+  const chicken = { ...animal(), type: -126, x: PIXELS - 0.25 };
+  life.walkStock(chicken, 0.02);
+  assert.equal(chicken.x, 0.25);
+});
+
+test('workerd: restart is disabled by default and cannot reuse the join password', async (t) => {
+  for (const bindings of [
+    {},
+    { RESTART_TOKEN: 'short' },
+    { RESTART_TOKEN: 'a'.repeat(32), WORLD_PASSWORD: 'a'.repeat(32) },
+  ]) {
+    const mf = runtime(false, bindings);
+    t.after(() => mf.dispose());
+    assert.equal(
+      (await mf.dispatchFetch('https://example.test/admin')).status,
+      404,
+    );
+    assert.equal(
+      (
+        await mf.dispatchFetch(
+          'https://example.test/admin/restart?world=classic',
+          { method: 'POST' },
+        )
+      ).status,
+      404,
+    );
+  }
+});
+
+test(
+  'workerd: confirmed host restart saves positions, closes pending logins and isolates worlds',
+  { timeout: 15000 },
+  async (t) => {
+    const token = 'test-only-restart-token-'.repeat(2);
+    const mf = runtime(false, { RESTART_TOKEN: token });
+    t.after(() => mf.dispose());
+    const url = 'https://example.test/admin';
+    const page = await mf.dispatchFetch(url);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.ok(!html.includes(token));
+    new Function(html.match(/<script[^>]*>([^]*?)<\/script>/)[1]);
+    const key = pair();
+    const classic = await login(mf, key, 'Host');
+    const pending = await open(mf);
+    const legacy = await login(mf, pair(), 'Other', endpoint + '?world=legacy');
+    const feet = { x: 270 * TILE + 16, y: 578 * TILE };
+    classic.send('PlayerUpdateUDP', feet);
+    classic.send('QuadOwnClaim', { x_pos: 6, y_pos: 13 });
+    await classic.wait('OwnedQuadNetwork');
+    const restart = (secret, world = 'classic', confirm = 'classic') =>
+      mf.dispatchFetch(url + '/restart?world=' + world, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + secret,
+          'X-Confirm-Restart': confirm,
+        },
+      });
+    assert.equal(
+      (await mf.dispatchFetch(url + '/restart?world=classic')).status,
+      405,
+    );
+    assert.equal((await restart('private')).status, 403);
+    assert.equal((await restart('x'.repeat(token.length))).status, 403);
+    assert.equal((await restart(token, 'legacy')).status, 400);
+    assert.equal((await restart(token, 'other', 'other')).status, 400);
+    const close = ({ socket }) =>
+      new Promise((resolve) =>
+        socket.addEventListener('close', (e) => resolve(e.code), {
+          once: true,
+        }),
+      );
+    const closed = Promise.all([close(classic), close(pending)]);
+    const result = await restart(token);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), {
+      world: 'classic',
+      disconnected: 1,
+    });
+    assert.deepEqual(await closed, [4010, 4010]);
+    const after = await login(mf, key, 'Host');
+    assert.deepEqual(await after.wait('PlayerPosInitial'), feet);
+    assert.equal((await after.wait('OwnedQuadNetwork')).owner_name, 'Host');
+    legacy.send('NetText2', { text: '/online' });
+    await legacy.wait('NetText2', (m) => m.text.includes('Other'));
+    after.socket.close();
+    legacy.socket.close();
+  },
+);

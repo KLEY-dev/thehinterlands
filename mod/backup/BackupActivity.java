@@ -36,7 +36,7 @@ public final class BackupActivity extends Activity {
             public void onClick(View v) {
                 if (busy) return;
                 if (action == 0) {
-                    startActivity(new Intent().setClassName(BackupActivity.this, getPackageName() + ".MainActivity"));
+                    startActivity(new Intent().setClassName(BackupActivity.this, "com.ackmi.the_hinterlands.MainActivity"));
                     finish();
                 } else choose(action);
             }
@@ -58,7 +58,7 @@ public final class BackupActivity extends Activity {
         column.setPadding(dp(24), dp(16), dp(24), dp(16));
         scroll.addView(column);
         TextView title = new TextView(this);
-        title.setText("The HinterLands");
+        title.setText(getApplicationInfo().loadLabel(getPackageManager()));
         title.setTextColor(0xffffdf9c);
         title.setTextSize(30);
         column.addView(title);

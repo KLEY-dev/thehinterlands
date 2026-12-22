@@ -66,30 +66,53 @@ def launcher(data):
         0,
         288,
     )
-    name = "com.ackmi.the_hinterlands.BackupActivity"
-    extra = struct.pack("<H", len(name)) + name.encode("utf-16le") + bytes(2)
-    extra += bytes(-len(extra) % 4)
     xml = bytearray(data)
 
     def put(offset, value):
         struct.pack_into("<I", xml, offset, value)
 
-    put(12, 3336 + 4 + len(extra))
-    put(16, 66)
-    put(28, 292)
-    put(3460 + 36 + 16, 105)  # versionCode
+    names = ["com.ackmi.the_hinterlands.BackupActivity"]
+    if os.environ.get("SIDE_BY_SIDE") == "1":
+        # A new test certificate cannot upgrade v105. Give this build its own
+        # application ID, provider authority and label, not new Java class names.
+        names.extend(
+            [
+                "com.ackmi.hinterlands_cloud",
+                "com.ackmi.hinterlands_cloud.com.squareup.picasso",
+                "HinterLands Cloud",
+            ]
+        )
+
+        def string_attr(offset, old, index):
+            assert struct.unpack_from("<I", xml, offset + 16)[0] == old
+            struct.pack_into("<III", xml, offset + 8, index, 0x03000008, index)
+
+        manifest = 3460 + 36
+        package = next(
+            offset
+            for offset in range(manifest, manifest + 20 * 8, 20)
+            if struct.unpack_from("<I", xml, offset + 16)[0] == 46
+        )
+        string_attr(package, 46, 66)
+        string_attr(5792 + 36 + 40, 48, 67)
+        string_attr(4896 + 36 + 20, 2131230734, 68)
+        string_attr(5072 + 36, 2131230734, 68)
+    offsets = bytearray()
+    extra = bytearray()
+    for name in names:
+        offsets += struct.pack("<I", 3336 - 288 + len(extra))
+        extra += struct.pack("<H", len(name)) + name.encode("utf-16le") + bytes(2)
+    extra += bytes(-len(extra) % 4)
+    put(12, 3336 + len(offsets) + len(extra))
+    put(16, 65 + len(names))
+    put(28, 288 + len(offsets))
+    put(3460 + 36 + 16, 106)  # versionCode
     main = bytearray(xml[5072:5208] + xml[5428:5452])
     struct.pack_into("<I", main, 36 + 2 * 20 + 16, 0)  # exported=false
     put(5072 + 36 + 20 + 8, 65)  # raw string and typed value must agree
     put(5072 + 36 + 20 + 16, 65)
     result = (
-        xml[:296]
-        + struct.pack("<I", 3336 - 288)
-        + xml[296:3344]
-        + extra
-        + xml[3344:5452]
-        + main
-        + xml[5452:]
+        xml[:296] + offsets + xml[296:3344] + extra + xml[3344:5452] + main + xml[5452:]
     )
     struct.pack_into("<I", result, 4, len(result))
     return result

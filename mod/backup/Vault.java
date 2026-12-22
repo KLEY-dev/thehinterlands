@@ -13,8 +13,10 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Only encrypted recovery credentials persist in private storage. */
 public final class Vault extends SaveFiles {
     private static final String WRAP = "hinterlands-recovery-v1";
+    private final boolean isolated;
     Vault(Context app) {
         super(app.getFilesDir(), app.getNoBackupFilesDir());
+        isolated = "com.ackmi.hinterlands_cloud".equals(app.getPackageName());
     }
 
     private static Key wrappingKey(boolean create) throws Exception {
@@ -48,13 +50,14 @@ public final class Vault extends SaveFiles {
     }
 
     public static boolean internal(Context app) {
-        return android.os.Build.VERSION.SDK_INT >= 23 && new Vault(app).credential.exists();
+        return "com.ackmi.hinterlands_cloud".equals(app.getPackageName()) ||
+            (android.os.Build.VERSION.SDK_INT >= 23 && new Vault(app).credential.exists());
     }
 
     // Mirror the original SD_PRESENT write check. Never put restored data on
     // shared storage, even if the legacy storage permission is still granted.
     private File saveDir() {
-        if (credential.exists()) return files;
+        if (isolated || credential.exists()) return files;
         File storage = Environment.getExternalStorageDirectory();
         File dir = new File(storage, BASE + "/mm_world");
         try {
