@@ -108,6 +108,26 @@ export class Life {
       scatterSpeeds[Math.floor(Math.random() * scatterSpeeds.length)];
     this.drop(x, y, type, count, Math.random() < 0.5 ? -speed : speed, true);
   }
+  // A tree creates several pickups on the same frame. Alternate launch sides
+  // and sample the APK's speeds without replacement per side so equal rolls
+  // can't send the entire crown down a single trajectory.
+  treeBurst() {
+    let side = Math.random() < 0.5 ? -1 : 1;
+    const left = [],
+      right = [];
+    return (x, y, type) => {
+      const speeds = side < 0 ? left : right;
+      if (!speeds.length) speeds.push(...scatterSpeeds);
+      const index = Math.floor(Math.random() * speeds.length);
+      const velocity = side * speeds.splice(index, 1)[0];
+      side = -side;
+      // Separate the origins slightly even before the first client physics
+      // frame. Don't offset a pickup into a block beside the trunk.
+      const start = wrap(x + velocity / 2);
+      const edge = start + (velocity > 0 ? TILE * 0.8 : 0);
+      this.drop(this.solid(edge, y) ? x : start, y, type, 1, velocity, true);
+    };
+  }
   drop(x, y, item_type, count = 1, velocity = 0, scattered = false) {
     if (!validItem(item_type) || !stackSize(count)) return;
     if (this.drops.size >= 256) this.removeDrop(this.drops.keys().next().value);
@@ -174,8 +194,11 @@ export class Life {
         health: stateHealth,
       });
     }
-    for (const { packet } of this.drops.values())
-      p.send('CollectableSpawn', { ...packet, vel_init: 0 });
+    for (const { packet, scattered, vx } of this.drops.values())
+      p.send('CollectableSpawn', {
+        ...packet,
+        vel_init: scattered ? Math.trunc(vx) : 0,
+      });
     for (const m of this.mobs.values()) {
       p.send(m.group + 'Spawned', this.spawnPacket(m));
       p.send(m.group + 'UpdateTCP', this.stats(m));

@@ -316,12 +316,19 @@ result = subprocess.run(
     check=True,
 )
 packets = {}
+fruit = []
 for msg in json.loads(result.stdout):
     kind, body = msg.split("\n", 1)
     if kind == "Ready":
         continue
     parsed = codec.decode(reader, kind, body)
     assert parsed is not None, kind
+    if kind == "CollectableSpawn" and parsed.item_type == -32768 + 113:
+        drop = C(g + "entities.Collectable")()
+        drop.vel = C("com.badlogic.gdx.math.Vector2")()
+        drop.SetVelocityInit(parsed.vel_init)
+        assert drop.vel.y == abs(drop.vel.x) / 2 and parsed.count == 1
+        fruit.append((parsed.x, drop.vel.x))
     packets[kind] = parsed
 assert packets["Finished"].type == -128
 assert packets["OwnedQuadNetwork"].owner_device_hashkey == profile.device_hashkey
@@ -329,7 +336,8 @@ assert packets["QuadTreeDef"].width == 22528
 print("JVM to Worker login and world load passed")
 assert len(packets["ChestSendItems"].item_nums) == 40
 assert packets["ItemPlaceInWorld"].type == -32708
-assert packets["CollectableSpawn"].count > 0
+assert len(fruit) == 2 and fruit[0][0] != fruit[1][0] and fruit[0][1] * fruit[1][1] < 0
+print("Worker fruit drops -> APK opposing launch velocities passed")
 assert packets["TreeNetwork"].height_tiles >= 2
 assert packets["EnemySpawned"].size in (1, 2, 3)
 assert packets["TroutSpawned"].size == 2

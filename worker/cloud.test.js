@@ -4,7 +4,7 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { Miniflare } from 'miniflare';
 import { frame } from './world.js';
 import { spawn as legacySpawn } from './legacy.js';
-import { spawn, TILE, AIR, PIXELS, Terrain } from './terrain.js';
+import { spawn, TILE, AIR, PIXELS, SIDE, Terrain } from './terrain.js';
 
 const endpoint = 'https://example.test/play';
 const bytes = (buffer) => Array.from(new Int8Array(buffer));
@@ -310,14 +310,25 @@ test('workerd: shared plants, drops, mob hits, equipment and chest operations', 
   await b.wait('TreeUpdate', (m) => m.fruit_num === 0);
   a.send('TreeRemove', pos);
   assert.deepEqual(await b.wait('TreeRemove'), pos);
+  const picked = [];
   for (let i = 0; i < tree.fruit_num; i++) {
     const fruit = await b.wait(
       'CollectableSpawn',
       (m) => m.item_type === -32768 + 113,
     );
+    picked.push(fruit);
+    assert.deepEqual(
+      await a.wait(
+        'CollectableSpawn',
+        (m) => m.collectable_id === fruit.collectable_id,
+      ),
+      fruit,
+    );
     assert.equal(fruit.count, 1);
     assert.equal(fruit.y, (tree.y_tile + tree.height_tiles) * TILE);
   }
+  assert.ok(picked[0].vel_init * picked[1].vel_init < 0);
+  assert.notEqual(picked[0].x, picked[1].x);
   assert.ok(
     !b.messages.some(
       ([k, m]) => k === 'CollectableSpawn' && m.item_type === -32768 + 114,
@@ -1284,9 +1295,8 @@ test('cutting a cherry tree scatters individual logs and fruit; pickups and craf
   world.stream(p);
   const tree = world.plants.at(56, 548);
   assert.equal(tree.type, 1);
-  const rolls = [0, 0, 0.25, 0.75, 0.5, 0, 0.75, 0.75];
-  let i = 0;
-  const random = t.mock.method(Math, 'random', () => rolls[i++ % rolls.length]);
+  // Even a constant RNG must not stack all the drops together.
+  const random = t.mock.method(Math, 'random', () => 0);
   out.length = 0;
   send('TreeRemove', pos);
   send('TreeRemove', pos);
@@ -1298,12 +1308,12 @@ test('cutting a cherry tree scatters individual logs and fruit; pickups and craf
   assert.equal(drops.length, total);
   assert.equal(new Set(drops.map((d) => d.collectable_id)).size, total);
   assert.deepEqual(
-    drops.slice(0, 4).map((d) => d.vel_init),
-    [-4, 8, -12, 20],
+    drops.slice(0, 8).map((d) => d.vel_init),
+    [-4, 4, -8, 8, -12, 12, -20, 20],
   );
   for (const [index, d] of drops.entries()) {
     assert.equal(d.count, 1);
-    assert.equal(d.x, x);
+    assert.equal(d.x, x + d.vel_init / 2);
     assert.equal(d.y, y + TILE * Math.min(index + 1, tree.height_tiles));
     assert.equal(d.item_type, item(index < tree.height_tiles ? 52 : 70));
   }
@@ -1487,4 +1497,28 @@ test('old bags regain missing wooden tools once without overwriting better tools
   assert.equal(p.dead, false);
   assert.deepEqual({ x: p.profile.x, y: p.profile.y }, spawn);
   assert.deepEqual(p.bag.state.gear.slice(15, 18), [24, 25, 26].map(item));
+});
+
+test('natural diamonds only occur in deep stone; saved mining and building still override generation', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const sql = { exec: (q, ...args) => db.prepare(q).all(...args) };
+  const terrain = new Terrain(sql);
+  let total = 0;
+  for (let x = 0; x < SIDE; x++)
+    for (let y = 0; y < SIDE; y++) {
+      if (terrain.get(x, y, true) !== -116) continue;
+      assert.ok(y < 246);
+      assert.equal(terrain.get(x, y, false), -125);
+      total++;
+    }
+  assert.equal(total, 205);
+  assert.equal(terrain.get(418, 553, true), -127);
+  assert.equal(terrain.get(418, 154, true), -116);
+  terrain.set(418, 553, true, -116);
+  terrain.set(418, 154, true, AIR);
+  const back = new Terrain(sql);
+  assert.equal(back.get(418, 553, true), -116);
+  assert.equal(back.get(418, 154, true), AIR);
 });

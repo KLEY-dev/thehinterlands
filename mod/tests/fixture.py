@@ -401,6 +401,11 @@ stub(d + "graphics/Color", "a b g r")
 for packet in ["Bag", "BagAction"]:
     write(n + packet, source(n + packet))
 stub(g + "externalfiles/ExternalAssetManager", "items_hash", "GetItem")
+stub(
+    g + "entities/Collectable",
+    methods="SetVelocityInit",
+    extra=".field public vel:Lcom/badlogic/gdx/math/Vector2;\n",
+)
 stub(g + "tools/InventoryItems", "item_nums item_count", "SetBoth")
 stub(
     n + "Cloud",
