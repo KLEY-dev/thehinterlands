@@ -1,3 +1,7 @@
+import { action } from './actions.js';
+import { Plants } from './plants.js';
+import { ObjectsInWorld } from './objects.js';
+import { Life } from './life.js';
 import { randomBytes } from 'node:crypto';
 import { authenticate, character } from './login.js';
 import {
@@ -6,7 +10,6 @@ import {
   LEAF,
   TILE,
   PIXELS,
-  SIDE,
   chunkId,
   spawn,
   drop,
@@ -23,7 +26,7 @@ const validPoint = ({ x, y }) =>
   y < PIXELS;
 const byte = (n) => (Number.isInteger(n) && n >= -128 && n <= 127 ? n : 0);
 const norm = (name) => name.trim().toLowerCase();
-const clock = () => Math.floor(Date.now() / 1000) % 1440;
+
 export const frame = (kind, data) => kind + '\n' + JSON.stringify(data);
 function send(p, kind, data) {
   p.socket.send(frame(kind, data));
@@ -36,13 +39,23 @@ export class World {
   constructor(sql) {
     this.sql = sql;
     this.sessions = new Set();
+    this.timeOffset = 0;
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS beds(identity TEXT PRIMARY KEY,bed INTEGER)',
+    );
     this.terrain = new Terrain(sql);
+    this.objects = new ObjectsInWorld(this);
+    this.life = new Life(this);
+    this.plants = new Plants(this);
     sql.exec(
       'CREATE TABLE IF NOT EXISTS claims (x INTEGER,y INTEGER,owner TEXT UNIQUE,name TEXT,editors TEXT,PRIMARY KEY(x,y))',
     );
     sql.exec(
       'CREATE TABLE IF NOT EXISTS players (identity TEXT PRIMARY KEY,team INTEGER NOT NULL DEFAULT 0,leader INTEGER UNIQUE,x REAL,y REAL)',
     );
+  }
+  clock() {
+    return (Math.floor(Date.now() / 1000) + this.timeOffset + 1440) % 1440;
   }
   get online() {
     return [...this.sessions].filter((p) => p.profile);
@@ -51,15 +64,46 @@ export class World {
     const message = frame(kind, data);
     for (const p of this.online)
       if (p !== exclude && (chunk === undefined || p.loaded.has(chunk)))
-        p.socket.send(message);
+        if (p.socket.readyState === undefined || p.socket.readyState === 1)
+          p.socket.send(message);
   }
-  connect(socket) {
+  tick(now = Date.now()) {
+    this.life.tick(now);
+    this.plants.grow(now);
+    for (const p of this.online)
+      if (now - p.lastClock >= 5000) {
+        send(p, 'ServerTime', { time_mins: this.clock() });
+        p.lastClock = now;
+      }
+  }
+  canUse(p, x, y) {
+    if (
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      !validPoint({ x, y }) ||
+      Math.hypot(x - p.profile.x, y - p.profile.y) > 512
+    )
+      return false;
+    const tx = Math.floor(x / TILE),
+      ty = Math.floor(y / TILE);
+    if (!p.loaded.has(chunkId(tx, ty))) return false;
+    const claim = this.claimAt(Math.floor(tx / LEAF), Math.floor(ty / LEAF));
+    return (
+      !claim ||
+      claim.owner === p.key ||
+      JSON.parse(claim.editors).includes(p.key)
+    );
+  }
+  connect(socket, entities = true) {
     let id = 1;
     while ([...this.sessions].some((p) => p.id === id)) id++;
     if (id > 8) throw Error('World full');
     const now = Date.now();
     const p = {
       socket,
+      entities,
+      send: (kind, data) => send(p, kind, data),
+      notice: (text) => notice(p, text),
       id,
       loaded: new Set(),
       deadline: now + 60000,
@@ -84,6 +128,7 @@ export class World {
   leave(p) {
     if (!this.sessions.delete(p) || !p.profile) return;
     this.save(p);
+    if (!this.online.length) this.life = new Life(this);
     this.broadcast('PlayerDisconnect', { player_id: p.id });
   }
   receive(p, message) {
@@ -115,17 +160,21 @@ export class World {
         const { x, y } = data;
         // The Android client handles physics. Limit sudden map jumps and chunk floods.
         const dt = Math.min(4, (now - p.lastMove) / 1000);
-        if (Math.hypot(x - p.profile.x, y - p.profile.y) > 640 + dt * 2000)
-          return;
+        if (Math.hypot(x - p.profile.x, y - p.profile.y) > 640 + dt * 2000) {
+          if (
+            !p.respawn ||
+            ![p.origin, p.respawn, spawn].some(
+              (point) => Math.hypot(point.x - x, point.y - y) < 160,
+            )
+          )
+            return;
+          p.respawn = null;
+        }
         p.lastMove = now;
         Object.assign(p.profile, { x, y });
         this.stream(p);
         this.broadcast(kind, { id_player: p.id, x, y, dir: byte(data.dir) }, p);
         if (now - p.lastSave > 30000) this.save(p);
-        if (now - p.lastClock > 30000) {
-          send(p, 'ServerTime', { time_mins: clock() });
-          p.lastClock = now;
-        }
         break;
       }
       case 'PlayerUpdateTCP':
@@ -144,6 +193,26 @@ export class World {
           p,
         );
         break;
+      case 'TreeAdd':
+      case 'TreeHarvest':
+      case 'TreeRemove':
+        return this.plants.receive(p, kind, data);
+      case 'BugRemove':
+      case 'CollectableSpawn':
+      case 'MobDamage':
+        return this.life.receive(p, kind, data);
+      case 'ItemPlaceInWorld':
+      case 'WorldItemRemove':
+      case 'DoorInteract':
+      case 'SignText':
+      case 'ChestRequestItems':
+      case 'ChestDoneUsing':
+      case 'ChestRemoveAll':
+      case 'ChestAddItem':
+      case 'ChestRemoveItem':
+      case 'ChestMoveItem':
+      case 'ChestRemoveItemCount':
+        return this.objects.receive(p, kind, data);
       case 'NetText2':
         return this.chat(p, data.text);
       case 'PlayerTeamChange':
@@ -157,6 +226,8 @@ export class World {
       case 'TileFGToBG':
       case 'TileBGToFG':
         return this.edit(p, kind, data);
+      default:
+        return action(this, p, kind, data);
     }
   }
   login(p, data) {
@@ -168,6 +239,8 @@ export class World {
       key,
     );
     const pos = saved && validPoint(saved) ? { x: saved.x, y: saved.y } : spawn;
+    const [home] = this.sql.exec('SELECT bed FROM beds WHERE identity=?', key);
+    p.bed = home?.bed;
     const profile = character(data.profile, key, p.id, saved?.team ?? 0, pos);
     if (
       this.online.some(
@@ -191,7 +264,7 @@ export class World {
     send(p, 'PlayerPosInitial', pos);
     send(p, 'QuadTreeDef', { width: PIXELS, height: PIXELS, max_size: 2560 });
     this.stream(p);
-    send(p, 'ServerTime', { time_mins: clock() });
+    send(p, 'ServerTime', { time_mins: this.clock() });
     send(p, 'QuadOwnedDefNetwork', {
       quad_owned_width: grid,
       quad_owned_height: grid,
@@ -202,7 +275,14 @@ export class World {
       if (other !== p) send(p, 'PlayerInitial', other.profile);
     this.broadcast('PlayerInitial', profile, p);
     send(p, 'PlayerTeamChange', { id: p.id, new_team: profile.team });
+    p.origin = pos;
+    this.life.join(p);
     send(p, 'Finished', { type: -128 });
+    this.life.villagers(p);
+    if (p.bed) {
+      const [bed] = this.sql.exec('SELECT x,y FROM fixtures WHERE id=?', p.bed);
+      if (bed) send(p, 'PlayerPosInitial', bed);
+    }
     notice(p, 'Connected to The HinterLands. Type /helpworld for commands.');
   }
   stream(p) {
@@ -228,6 +308,8 @@ export class World {
           }
         }
         p.loaded.add(id);
+        this.plants.stream(p, id);
+        this.objects.stream(p, id);
       }
   }
   claimAt(x, y) {
@@ -299,29 +381,24 @@ export class World {
       y = Math.floor(data.y / TILE),
       chunk = chunkId(x, y);
     if (!p.loaded.has(chunk)) return;
-    const claim = this.claimAt(
-      Math.floor((x * grid) / SIDE),
-      Math.floor((y * grid) / SIDE),
-    );
+
     const fg = kind === 'TileSetTypeFG' || kind === 'TileFGToBG',
       toggle = kind === 'TileFGToBG' || kind === 'TileBGToFG';
     const old = this.terrain.get(x, y, fg),
       other = this.terrain.get(x, y, !fg);
     const point = { x: x * TILE + 16, y: y * TILE + 16 };
-    const blocked =
-      claim &&
-      claim.owner !== p.key &&
-      !JSON.parse(claim.editors).includes(p.key);
     const invalid = toggle
       ? old === AIR || other !== AIR
       : !inRange(data.type - AIR, 37) ||
         !Number.isInteger(data.type) ||
         (old !== AIR && data.type !== AIR);
-    if (
-      blocked ||
-      invalid ||
-      Math.hypot(point.x - p.profile.x, point.y - p.profile.y) > 512
-    ) {
+    // The tree base and the soil underneath can be in different claims.
+    const protectedTree =
+      fg &&
+      (toggle || data.type === AIR) &&
+      this.plants.at(x, y + 1) &&
+      !this.canUse(p, point.x, point.y + TILE);
+    if (invalid || protectedTree || !this.canUse(p, point.x, point.y)) {
       // The game applies local edits optimistically. Resync both layers on denial.
       for (const layer of [true, false]) {
         const type = this.terrain.get(x, y, layer),
@@ -339,8 +416,9 @@ export class World {
       this.terrain.set(x, y, fg, data.type);
       this.broadcast(kind, { ...point, type: data.type }, p, chunk);
       if (data.type === AIR && drop(old))
-        send(p, 'InventoryAdd', { item_type: drop(old), item_count: 1 });
+        this.life.drop(point.x, point.y, drop(old));
     }
+    if (fg || toggle) this.plants.changed(x, y);
   }
   join(p, color, owner = false) {
     if (owner) p.leader = color;

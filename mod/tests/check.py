@@ -305,3 +305,29 @@ assert packets["Finished"].type == -128
 assert packets["OwnedQuadNetwork"].owner_device_hashkey == profile.device_hashkey
 assert packets["QuadTreeDef"].width == 22528
 print("JVM to Worker login and world load passed")
+assert len(packets["ChestSendItems"].item_nums) == 40
+assert packets["ItemPlaceInWorld"].type == -32708
+assert packets["CollectableSpawn"].count > 0
+assert packets["TreeNetwork"].height_tiles >= 2
+assert packets["EnemySpawned"].size == 1
+assert packets["LiveStockSpawned"].type in (-128, -127, -126)
+assert packets["NPCInitial"].id == -126
+assert packets["BugSpawned"].type in (-128, -127)
+for kind in ["TreeRemove", "ItemPlaceInWorld", "CollectableSpawn"]:
+    assert str(codec.encode(writer, packets[kind])).startswith(kind + "\n")
+print("cloud entities and chest packets passed")
+for name, fields in {
+    "MobDamage": dict(id=2, damage=20, type=0, dir=1, x=11264, y=11264),
+    "ChestAddItem": dict(chest_id=1, chest_pos=0, item_num=-32767, item_count=5),
+    "TreeAdd": dict(type=0, x_tile=357, y_tile=352),
+    "DoorInteract": dict(id=5, dir=True, open=False),
+    "PlayerTeamChange": dict(id=1, new_team=3),
+}.items():
+    packet = C(n + "RegisterClassesForKryo$" + name)()
+    for key, value in fields.items():
+        if (name == "MobDamage" and key in ("type", "dir")) or key == "new_team":
+            value = j.JByte(value)
+        setattr(packet, key, value)
+    tag, data = str(codec.encode(writer, packet)).split("\n", 1)
+    assert tag == name and json.loads(data) == fields, (name, data)
+print("outbound action fields passed")

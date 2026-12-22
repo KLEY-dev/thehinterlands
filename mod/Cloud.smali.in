@@ -26,6 +26,9 @@
     invoke-direct {v0}, Lokhttp3/Request$Builder;-><init>()V
     const-string v1, "wss://thehinterlands.enclave-empire.workers.dev/play"
     invoke-virtual {v0, v1}, Lokhttp3/Request$Builder;->url(@Str)Lokhttp3/Request$Builder;
+    const-string v1, "X-Hinterlands-Entities"
+    const-string v2, "2"
+    invoke-virtual {v0, v1, v2}, Lokhttp3/Request$Builder;->header(@Str@Str)Lokhttp3/Request$Builder;
     if-eqz p1, :ready
     const-string v1, "X-World-Password"
     invoke-virtual {v0, v1, p1}, Lokhttp3/Request$Builder;->header(@Str@Str)Lokhttp3/Request$Builder;

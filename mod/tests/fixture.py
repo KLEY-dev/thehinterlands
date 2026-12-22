@@ -143,7 +143,10 @@ shutil.copytree(base.parent / "unknown", test.parent / "unknown", dirs_exist_ok=
 # Exercise the actual client JSON codec and the bundled libGDX serializer, not
 # an approximation of the Android wire format. Keep packet data without UI code.
 write(n + "CloudCodec", source(n + "CloudCodec"))
-for packet in [
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cloud import SHARED, FROM_HOST, TO_HOST
+
+for packet in (SHARED + " " + FROM_HOST + " " + TO_HOST).split() + [
     "PlayerInitial",
     "PlayerPosInitial",
     "PlayerDisconnect",
