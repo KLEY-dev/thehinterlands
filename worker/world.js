@@ -11,7 +11,10 @@ import {
   TILE,
   PIXELS,
   chunkId,
-  spawn,
+  wrap,
+  distance,
+  GRASS,
+  DIRT,
   drop,
 } from './terrain.js';
 
@@ -36,14 +39,22 @@ function notice(p, text) {
 }
 
 export class World {
-  constructor(sql) {
+  constructor(sql, legacy = false) {
     this.sql = sql;
     this.sessions = new Set();
-    this.timeOffset = 0;
+    // World_2015_07_26 starts at noon and advances one game minute per
+    // active second. Store the in-game time, not wall time between sessions.
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS clock(id INTEGER PRIMARY KEY, minutes INTEGER)',
+    );
+    const [savedClock] = sql.exec('SELECT minutes FROM clock WHERE id=1');
+    this.minutes = savedClock?.minutes ?? 720;
+    this.started = null;
     sql.exec(
       'CREATE TABLE IF NOT EXISTS beds(identity TEXT PRIMARY KEY,bed INTEGER)',
     );
-    this.terrain = new Terrain(sql);
+    this.terrain = new Terrain(sql, legacy);
+    this.spawn = this.terrain.spawn;
     this.objects = new ObjectsInWorld(this);
     this.life = new Life(this);
     this.plants = new Plants(this);
@@ -55,7 +66,16 @@ export class World {
     );
   }
   clock() {
-    return (Math.floor(Date.now() / 1000) + this.timeOffset + 1440) % 1440;
+    const elapsed =
+      this.started === null
+        ? 0
+        : Math.floor((Date.now() - this.started) / 1000);
+    return (this.minutes + elapsed) % 1440;
+  }
+  saveClock(minutes = this.clock()) {
+    this.minutes = minutes;
+    this.started = this.online.length ? Date.now() : null;
+    this.sql.exec('INSERT OR REPLACE INTO clock VALUES(1,?)', minutes);
   }
   get online() {
     return [...this.sessions].filter((p) => p.profile);
@@ -77,11 +97,12 @@ export class World {
       }
   }
   canUse(p, x, y) {
+    if (!Number.isSafeInteger(x)) return false;
+    x = wrap(x);
     if (
-      !Number.isInteger(x) ||
       !Number.isInteger(y) ||
       !validPoint({ x, y }) ||
-      Math.hypot(x - p.profile.x, y - p.profile.y) > 512
+      distance({ x, y }, p.profile) > 512
     )
       return false;
     const tx = Math.floor(x / TILE),
@@ -102,6 +123,7 @@ export class World {
     const p = {
       socket,
       entities,
+      canMilk: entities,
       send: (kind, data) => send(p, kind, data),
       notice: (text) => notice(p, text),
       id,
@@ -128,7 +150,10 @@ export class World {
   leave(p) {
     if (!this.sessions.delete(p) || !p.profile) return;
     this.save(p);
-    if (!this.online.length) this.life = new Life(this);
+    if (!this.online.length) {
+      this.saveClock();
+      this.life = new Life(this);
+    }
     this.broadcast('PlayerDisconnect', { player_id: p.id });
   }
   receive(p, message) {
@@ -154,17 +179,23 @@ export class World {
       }
       return this.login(p, data);
     }
+    // The game can report a position just beyond the seam or an already
+    // wrapped position. Canonicalize before checking speed, claims or storage.
+    if (Number.isFinite(data.x)) {
+      if (data.x < -PIXELS || data.x > PIXELS * 2) return;
+      data.x = wrap(data.x);
+    }
     switch (kind) {
       case 'PlayerUpdateUDP': {
         if (!validPoint(data)) return;
         const { x, y } = data;
         // The Android client handles physics. Limit sudden map jumps and chunk floods.
         const dt = Math.min(4, (now - p.lastMove) / 1000);
-        if (Math.hypot(x - p.profile.x, y - p.profile.y) > 640 + dt * 2000) {
+        if (distance({ x, y }, p.profile) > 640 + dt * 2000) {
           if (
             !p.respawn ||
-            ![p.origin, p.respawn, spawn].some(
-              (point) => Math.hypot(point.x - x, point.y - y) < 160,
+            ![p.origin, p.respawn, this.spawn].some(
+              (point) => distance(point, { x, y }) < 160,
             )
           )
             return;
@@ -238,7 +269,8 @@ export class World {
       'SELECT * FROM players WHERE identity=?',
       key,
     );
-    const pos = saved && validPoint(saved) ? { x: saved.x, y: saved.y } : spawn;
+    const pos =
+      saved && validPoint(saved) ? { x: saved.x, y: saved.y } : this.spawn;
     const [home] = this.sql.exec('SELECT bed FROM beds WHERE identity=?', key);
     p.bed = home?.bed;
     const profile = character(data.profile, key, p.id, saved?.team ?? 0, pos);
@@ -261,6 +293,7 @@ export class World {
       lastMove: Date.now(),
       leader: saved?.leader,
     });
+    this.started ??= Date.now();
     send(p, 'PlayerPosInitial', pos);
     send(p, 'QuadTreeDef', { width: PIXELS, height: PIXELS, max_size: 2560 });
     this.stream(p);
@@ -291,10 +324,11 @@ export class World {
     if (p.cx === cx && p.cy === cy) return;
     p.cx = cx;
     p.cy = cy;
-    for (let x = cx - 1; x <= cx + 1; x++)
+    for (let column = cx - 1; column <= cx + 1; column++)
       for (let y = cy - 1; y <= cy + 1; y++) {
-        const id = x + 16 * y;
-        if (!inRange(x, 16) || !inRange(y, 16) || p.loaded.has(id)) continue;
+        const x = wrap(column, grid);
+        const id = x + grid * y;
+        if (!inRange(y, grid) || p.loaded.has(id)) continue;
         for (const fg of [false, true]) {
           const rects = this.terrain.rectangles(id, fg);
           for (let i = 0; i < Math.max(1, rects.length); i += 128) {
@@ -387,11 +421,15 @@ export class World {
     const old = this.terrain.get(x, y, fg),
       other = this.terrain.get(x, y, !fg);
     const point = { x: x * TILE + 16, y: y * TILE + 16 };
+    // InteractWithWorldUI sends DIRT for the first hit, then AIR for the
+    // second. Never award a drop, or remove a rooted tree, on the first hit.
+    const strip = fg && !toggle && old === GRASS && data.type === DIRT;
     const invalid = toggle
       ? old === AIR || other !== AIR
       : !inRange(data.type - AIR, 37) ||
         !Number.isInteger(data.type) ||
-        (old !== AIR && data.type !== AIR);
+        (old !== AIR && data.type !== AIR && !strip) ||
+        (fg && old === GRASS && data.type === AIR);
     // The tree base and the soil underneath can be in different claims.
     const protectedTree =
       fg &&

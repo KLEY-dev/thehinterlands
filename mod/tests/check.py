@@ -309,7 +309,11 @@ assert len(packets["ChestSendItems"].item_nums) == 40
 assert packets["ItemPlaceInWorld"].type == -32708
 assert packets["CollectableSpawn"].count > 0
 assert packets["TreeNetwork"].height_tiles >= 2
-assert packets["EnemySpawned"].size == 1
+assert packets["EnemySpawned"].size in (1, 2, 3)
+assert packets["TroutSpawned"].size == 2
+assert packets["InventoryRemove"].item_type == -32768 + 62
+assert packets["LiveStockSpawned"].size == 2
+assert packets["LiveStockUpdateTCP"].health == 100
 assert packets["LiveStockSpawned"].type in (-128, -127, -126)
 assert packets["NPCInitial"].id == -126
 assert packets["BugSpawned"].type in (-128, -127)

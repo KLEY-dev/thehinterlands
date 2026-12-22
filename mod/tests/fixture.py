@@ -159,6 +159,7 @@ for packet in (SHARED + " " + FROM_HOST + " " + TO_HOST).split() + [
     "Finished",
     "ServerTime",
     "InventoryAdd",
+    "InventoryRemove",
     "QuadOwnClaim",
     "QuadOwnRelease",
     "QuadOwnChangeAccess",

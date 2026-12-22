@@ -17,7 +17,11 @@ export default {
       )
         return new Response('Wrong password', { status: 403 });
     }
-    return env.WORLDS.get(env.WORLDS.idFromName('main')).fetch(request);
+    // Never overlay the new ocean on the old world's buildings. Limit the
+    // selector to exactly two private storage namespaces.
+    const name =
+      url.searchParams.get('world') === 'legacy' ? 'main' : 'classic-0449';
+    return env.WORLDS.get(env.WORLDS.idFromName(name)).fetch(request);
   },
 };
 
@@ -26,18 +30,21 @@ export default {
 export class HinterlandsWorld extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.world = new World(ctx.storage.sql);
+    this.sql = ctx.storage.sql;
   }
   fetch(request) {
     const url = new URL(request.url);
+    const legacy = url.searchParams.get('world') === 'legacy';
+    this.world ??= new World(this.sql, legacy);
     if (url.pathname !== '/play')
       return Response.json(
         {
           game: 'The HinterLands',
-          protocol: 'cloud-2',
+          protocol: 'cloud-3',
+          world: legacy ? 'legacy' : 'classic',
           online: this.world.online.length,
           capacity: 8,
-          endpoint: `wss://${url.host}/play`,
+          endpoint: `wss://${url.host}/play${legacy ? '?world=legacy' : ''}`,
           passwordRequired: !!this.env.WORLD_PASSWORD,
         },
         { headers: { 'Cache-Control': 'no-store' } },
@@ -46,10 +53,9 @@ export class HinterlandsWorld extends DurableObject {
       return new Response('World full', { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
-    const session = this.world.connect(
-      server,
-      request.headers.get('X-Hinterlands-Entities') === '2',
-    );
+    const version = request.headers.get('X-Hinterlands-Entities');
+    const session = this.world.connect(server, version === '2');
+    session.canMilk = request.headers.get('X-Hinterlands-Protocol') === '3';
     const timeout = setTimeout(() => {
       if (!session.profile) end(4001, 'Login timeout');
     }, 60000);

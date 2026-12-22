@@ -1,7 +1,7 @@
 import { item, validItem, NOTHING } from './objects.js';
-import { spawn } from './terrain.js';
+import { distance } from './terrain.js';
 const signed = (n, max = 128) => Number.isInteger(n) && n >= -max && n < max;
-const nearby = (a, b, limit) => Math.hypot(a.x - b.x, a.y - b.y) <= limit;
+const nearby = (a, b, limit) => distance(a, b) <= limit;
 // Slots are PlayerNew.ARMOR_* (not the item asset's category numbers).
 const equips = {
   0: 'head',
@@ -75,7 +75,7 @@ export function action(world, p, kind, d) {
         'SELECT x,y FROM fixtures WHERE id=?',
         p.bed ?? -1,
       );
-      p.respawn = bed ?? spawn;
+      p.respawn = bed ?? world.spawn;
       break;
     }
     case 'PlayerPushed':
@@ -146,8 +146,7 @@ export function action(world, p, kind, d) {
     }
     case 'TimeSet':
       if (Number.isInteger(d.new_time) && d.new_time >= 0 && d.new_time < 24) {
-        world.timeOffset =
-          d.new_time * 60 - (Math.floor(Date.now() / 1000) % 1440);
+        world.saveClock(d.new_time * 60);
         world.broadcast('ServerTime', { time_mins: d.new_time * 60 });
       }
       break;

@@ -1,10 +1,14 @@
+import { inflateSync } from 'node:zlib';
+import { Buffer } from 'node:buffer';
+import snapshot from './vanilla.js';
+import * as old from './legacy.js';
 // 0.449 uses 32 px tiles and a 22528 px square recursively split into 16x16 leaves.
 export const TILE = 32,
   SIDE = 704,
   LEAF = 44,
   PIXELS = SIDE * TILE,
   AIR = -128;
-export const spawn = { x: 352 * TILE, y: 353 * TILE };
+
 // Signed tile and item offsets from assets/data/bin/tiles.bin.
 const drops = [
   0, 1, 1, 2, 13, 14, 15, 22, 3, 4, 5, 6, 7, 52, 53, 54, 55, 56, 90, 91, 92, 93,
@@ -17,51 +21,67 @@ export function drop(type) {
 export const chunkId = (x, y) =>
   Math.floor(x / LEAF) + 16 * Math.floor(y / LEAF);
 
-const pond = (x) => Math.abs((x % 116) - 58) <= 6;
-export function surface(x) {
-  if (Math.abs((x % 116) - 58) <= 8) return pond(x) ? 348 : 352;
-  if (Math.abs(x - 352) < 15) return 352;
-  return 352 + Math.round(6 * Math.sin((x - 352) / 14) + 2 * Math.sin(x / 5));
-}
-
-// A deterministic mining world; only player changes need disk storage.
-function generated(x, y, fg, top) {
-  const depth = top - y;
-  if (pond(x) && fg && y >= top && y < 352) return -100;
-  if (pond(x) && fg && depth > 0 && depth < 4) return -112;
-  if (depth <= 0) {
-    return AIR;
+// Both layers are x-major, exactly like BiomeCreator.tiles[x][y]. Decode
+// lazily, outside Worker module startup, once per isolate rather than per join.
+let base;
+function classic() {
+  if (!base) {
+    const data = inflateSync(Buffer.from(snapshot.layers, 'base64'));
+    if (data.length !== 2 * SIDE * SIDE) throw Error('Invalid world snapshot');
+    base = new Int8Array(data.buffer, data.byteOffset, data.length);
   }
-  if (!fg) return depth < 4 ? AIR : -127;
-  if (depth === 1) return -126;
-  if (depth <= 9) return -127;
-  if (depth > 16 && Math.sin(x * 0.16) + Math.cos(y * 0.21 + x * 0.07) > 1.62)
-    return AIR;
-  const vein = Math.imul((x >> 1) + 7919 * (y >> 1), 0x9e3779b1) >>> 0;
-  if (vein % 43 === 0)
-    return -120 + (vein % Math.min(5, 1 + Math.floor(depth / 28)));
-  return -125;
+  return base;
 }
-
+export const wrap = (x, width = PIXELS) =>
+  x >= 0 && x < width ? x : ((x % width) + width) % width;
+export const deltaX = (x, origin) => wrap(x - origin + PIXELS / 2) - PIXELS / 2;
+export const distance = (a, b) => Math.hypot(deltaX(a.x, b.x), a.y - b.y);
+export const spawn = snapshot.spawn;
+export const WATER = -100,
+  LAVA = -99,
+  DIRT = -127,
+  GRASS = -126;
 export class Terrain {
-  constructor(sql) {
+  constructor(sql, legacy = false) {
+    this.legacy = legacy;
+    this.spawn = legacy ? old.spawn : spawn;
+    this.trees = legacy ? null : snapshot.trees;
+    this.heights = new Int16Array(SIDE);
     this.sql = sql;
     this.chunks = new Map();
     sql.exec(
       'CREATE TABLE IF NOT EXISTS tiles (chunk INTEGER, cell INTEGER, material INTEGER, PRIMARY KEY(chunk,cell))',
     );
   }
+  surface(x) {
+    x = wrap(x, SIDE);
+    if (this.legacy) return old.surface(x);
+    if (!this.heights[x]) {
+      const start = SIDE * SIDE + x * SIDE;
+      let y = SIDE;
+      while (y > 0 && classic()[start + y - 1] === AIR) y--;
+      this.heights[x] = y;
+    }
+    return this.heights[x];
+  }
   chunk(id) {
     if (this.chunks.has(id)) return this.chunks.get(id);
     const data = new Int8Array(LEAF * LEAF * 2);
+    const layers = this.legacy ? null : classic();
     for (let x = 0; x < LEAF; x++) {
       const tx = (id % 16) * LEAF + x,
-        top = surface(tx);
+        top = this.legacy ? old.surface(tx) : 0;
       for (let y = 0; y < LEAF; y++) {
         const ty = (id >> 4) * LEAF + y,
           i = (x + y * LEAF) * 2;
-        data[i] = generated(tx, ty, false, top);
-        data[i + 1] = generated(tx, ty, true, top);
+        if (this.legacy) {
+          data[i] = old.generated(tx, ty, false, top);
+          data[i + 1] = old.generated(tx, ty, true, top);
+        } else {
+          const pos = tx * SIDE + ty;
+          data[i] = layers[pos];
+          data[i + 1] = layers[SIDE * SIDE + pos];
+        }
       }
     }
     for (const { cell, material } of this.sql.exec(
@@ -73,11 +93,13 @@ export class Terrain {
     return data;
   }
   get(x, y, fg) {
+    x = wrap(x, SIDE);
     return this.chunk(chunkId(x, y))[
       2 * ((x % LEAF) + (y % LEAF) * LEAF) + Number(fg)
     ];
   }
   set(x, y, fg, value) {
+    x = wrap(x, SIDE);
     const id = chunkId(x, y),
       cell = 2 * ((x % LEAF) + (y % LEAF) * LEAF) + Number(fg);
     this.sql.exec(

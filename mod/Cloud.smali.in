@@ -19,15 +19,24 @@
     return-void
 .end method
 
-.method public open(@Str)V
+.method public open(@Str@Str)V
     .locals 5
   :start
     new-instance v0, Lokhttp3/Request$Builder;
     invoke-direct {v0}, Lokhttp3/Request$Builder;-><init>()V
     const-string v1, "wss://thehinterlands.enclave-empire.workers.dev/play"
+    const-string v2, "cloud-old"
+    invoke-virtual {v2, p2}, @Str->equalsIgnoreCase(@Str)Z
+    move-result v2
+    if-eqz v2, :selected_world
+    const-string v1, "wss://thehinterlands.enclave-empire.workers.dev/play?world=legacy"
+  :selected_world
     invoke-virtual {v0, v1}, Lokhttp3/Request$Builder;->url(@Str)Lokhttp3/Request$Builder;
     const-string v1, "X-Hinterlands-Entities"
     const-string v2, "2"
+    invoke-virtual {v0, v1, v2}, Lokhttp3/Request$Builder;->header(@Str@Str)Lokhttp3/Request$Builder;
+    const-string v1, "X-Hinterlands-Protocol"
+    const-string v2, "3"
     invoke-virtual {v0, v1, v2}, Lokhttp3/Request$Builder;->header(@Str@Str)Lokhttp3/Request$Builder;
     if-eqz p1, :ready
     const-string v1, "X-World-Password"
