@@ -37,14 +37,14 @@ jobs:
         id: portable
         with:
           path: ios/build/portable
-          key: portable-${{ hashFiles('mod/**', 'ios/prepare.py') }}
+          key: portable-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
       - if: steps.portable.outputs.cache-hit != 'true'
         run: python3 ios/prepare.py
       - if: steps.portable.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ios/build/portable
-          key: portable-${{ hashFiles('mod/**', 'ios/prepare.py') }}
+          key: portable-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
       - name: Translate game bytecode
         shell: bash
         run: |

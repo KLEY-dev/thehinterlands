@@ -23,11 +23,11 @@ public final class Offline {
         reader.accept(new ClassVisitor(ASM9,new ApiAdapter(writer)) {
             @Override public MethodVisitor visitMethod(int flags, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(flags,name,desc,signature,exceptions);
-                if (!unavailable(reader.getClassName(),name)) return method;
+                if ((flags & (ACC_ABSTRACT | ACC_NATIVE)) != 0 || !unavailable(reader.getClassName(),name)) return method;
                 method.visitCode();
                 method.visitTypeInsn(NEW,"java/lang/UnsupportedOperationException");
                 method.visitInsn(DUP);
-                method.visitLdcInsn("No native networking in the offline web build");
+                method.visitLdcInsn("Unavailable JVM service: " + reader.getClassName() + "." + name);
                 method.visitMethodInsn(INVOKESPECIAL,"java/lang/UnsupportedOperationException","<init>","(Ljava/lang/String;)V",false);
                 method.visitInsn(ATHROW);
                 method.visitMaxs(0,0);
