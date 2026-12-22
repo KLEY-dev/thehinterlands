@@ -55,7 +55,8 @@ jobs:
           find browser/port/build/dist -name '*.js' | head
       - run: npm install --prefix browser --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
       - name: Record unadapted APK physics vectors
-        run: java -cp browser/port/build/classes/java/main:ios/build/portable/game.jar:ios/build/portable/test-api.jar port.Parity | grep "^HinterLands: physics" > browser/port/build/reference.txt
+        run: |
+          java -cp browser/port/build/classes/java/main:ios/build/portable/game.jar:ios/build/portable/test-api.jar port.Parity | grep "^HinterLands: physics" > browser/port/build/reference.txt
       - run: node browser/port/check.mjs
       - uses: actions/upload-artifact@v6
         if: always()
