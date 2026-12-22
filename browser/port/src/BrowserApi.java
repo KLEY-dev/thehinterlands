@@ -21,10 +21,10 @@ public final class BrowserApi {
         if (name.contains("Unsafe")) throw new ClassNotFoundException(name);
         return Class.forName(name);
     }
-    // WebFileHandle.file() is unsupported. Map APK java.io operations into
-    // the TeaVM virtual filesystem, not the host filesystem.
-    public static java.io.File file(com.badlogic.gdx.files.FileHandle handle) {
-        return new java.io.File("/", handle.path());
+    // APK saves use both java.io streams and FileHandle.list(). Both must see
+    // the same paths, rather than the backend's separate asset database.
+    public static com.badlogic.gdx.files.FileHandle local(com.badlogic.gdx.Files files, String path) {
+        return new com.badlogic.gdx.files.FileHandle(new java.io.File("/", path));
     }
     public static String readFile(String path) {
         var file = Gdx.files.internal(path);

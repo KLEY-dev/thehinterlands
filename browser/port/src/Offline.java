@@ -25,6 +25,14 @@ public final class Offline {
         reader.accept(new ClassVisitor(ASM9,new ApiAdapter(writer)) {
             @Override public MethodVisitor visitMethod(int flags, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(flags,name,desc,signature,exceptions);
+                // Browser tabs cannot enumerate the device's LAN interfaces.
+                if (reader.getClassName().endsWith("/MenuMultiPlayer") && name.equals("GuessIPAddress")) {
+                    method.visitCode();
+                    method.visitInsn(RETURN);
+                    method.visitMaxs(0,0);
+                    method.visitEnd();
+                    return null;
+                }
                 // Android ships with the blocking main-menu shortcut. Use the
                 // game's own incremental loader instead, not Thread.sleep on RAF.
                 if (reader.getClassName().equals("com/ackmi/basics/common/Game") && name.equals("<clinit>")) {

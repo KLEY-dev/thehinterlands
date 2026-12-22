@@ -31,8 +31,8 @@ final class ApiAdapter extends ClassRemapper {
                     api("table","(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;"); return;
                 }
                 switch (owner + "." + name + desc) {
-                case "com/badlogic/gdx/files/FileHandle.file()Ljava/io/File;":
-                    api("file","(Lcom/badlogic/gdx/files/FileHandle;)Ljava/io/File;"); return;
+                case "com/badlogic/gdx/Files.local(Ljava/lang/String;)Lcom/badlogic/gdx/files/FileHandle;":
+                    api("local","(Lcom/badlogic/gdx/Files;Ljava/lang/String;)Lcom/badlogic/gdx/files/FileHandle;"); return;
                 case "com/badlogic/gdx/Input.setCatchBackKey(Z)V":
                     api("catchBack","(Lcom/badlogic/gdx/Input;Z)V"); return;
                 case "java/lang/String.getBytes(II[BI)V":
