@@ -15,7 +15,9 @@ url.search = new URLSearchParams({
   catalog,
   net: 'offline',
 });
-const browser = await chromium.launch({
+// A private tab caps OPFS well below the size of Android's disk cache.
+const browser = await chromium.launchPersistentContext('', {
+  viewport: { width: 1024, height: 720 },
   channel: 'chrome',
   args: [
     '--enable-unsafe-swiftshader',
@@ -23,7 +25,7 @@ const browser = await chromium.launch({
     '--disable-dev-shm-usage',
   ],
 });
-const page = await browser.newPage({ viewport: { width: 1024, height: 720 } });
+const page = browser.pages()[0];
 const report = (s) =>
   console.log(
     '::notice::' +
@@ -31,16 +33,35 @@ const report = (s) =>
         .replace(/[\r\n%]/g, ' ')
         .slice(0, 340),
   );
-let issues=0;
-page.on('console',msg=>{if(msg.type()==='error' && /vetro: disk|CORS|Content-Range/i.test(msg.text()) && issues++<5)report(msg.text())});
-page.on('response',res=>{if(res.url().endsWith('.img') && res.status()!==206 && issues++<5)report('guest disk status: '+res.status()+' '+new URL(res.url()).pathname)});
+let issues = 0;
+page.on('console', (msg) => {
+  if (
+    msg.type() === 'error' &&
+    /vetro: disk|CORS|Content-Range/i.test(msg.text()) &&
+    issues++ < 5
+  )
+    report(msg.text());
+});
+page.on('response', (res) => {
+  if (res.url().endsWith('.img') && res.status() !== 206 && issues++ < 5)
+    report(
+      'guest disk status: ' + res.status() + ' ' + new URL(res.url()).pathname,
+    );
+});
 try {
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  report(
+    await page.evaluate(
+      async () =>
+        'Browser storage quota GiB: ' +
+        Math.round((await navigator.storage.estimate()).quota / 2 ** 30),
+    ),
+  );
   const sh = (cmd) =>
-    page.evaluate(
-      async (command) => {const r=await window.vetroAndroid.shell(command);return r.stdout+r.stderr},
-      cmd,
-    );
+    page.evaluate(async (command) => {
+      const r = await window.vetroAndroid.shell(command);
+      return r.stdout + r.stderr;
+    }, cmd);
 
   const start = Date.now();
   let ready = false;
@@ -69,8 +90,16 @@ try {
           'echo $PATH; /system/bin/ls -l /system/bin/pm /system/bin/cmd /system/bin/am 2>&1; /system/bin/pm list packages com.ackmi 2>&1; getprop sys.boot_completed',
         ),
       );
-      report(await sh('cmd package list packages com.ackmi 2>&1; dumpsys window | grep mCurrentFocus'));
-      report(await sh('cat /system/bin/pm 2>&1 | head -c 120; /system/bin/sh /system/bin/pm list packages com.ackmi'));
+      report(
+        await sh(
+          'cmd package list packages com.ackmi 2>&1; dumpsys window | grep mCurrentFocus',
+        ),
+      );
+      report(
+        await sh(
+          'cat /system/bin/pm 2>&1 | head -c 120; /system/bin/sh /system/bin/pm list packages com.ackmi',
+        ),
+      );
       break;
     }
   }
