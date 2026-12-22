@@ -1,0 +1,159 @@
+"""Exercise the game's combat bytecode over actual cloud frames without Android."""
+
+import json
+import subprocess
+import jpype as j
+
+
+def exercise(first, second, codec):
+    g = "com.ackmi.the_hinterlands."
+    n = g + "networking2."
+    C = j.JClass
+    game = C("com.ackmi.basics.common.Game")
+    game.GAME_PLAY_TYPE = j.JByte(1)
+    game.GAME_PLAY_CREATIVE = j.JByte(2)
+    Auth = C(n + "Auth")
+    clients = {}
+    reader, writer = codec.json(), codec.json()
+    with subprocess.Popen(
+        ["node", "mod/tests/combat-roundtrip.js"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as host:
+
+        def exchange(sender, *packets):
+            frames = [str(codec.encode(writer, m)) for m in packets]
+            print(json.dumps([sender, frames]), file=host.stdin, flush=True)
+            replies = []
+            for recipient, frame in json.loads(host.stdout.readline()):
+                tag, data = frame.split("\n", 1)
+                msg = codec.decode(reader, tag, data)
+                assert msg is not None
+                replies.append((recipient, tag, msg))
+            return replies
+
+        for i, key in [(1, first), (2, second)]:
+            h = C(n + "ClientNetworkHelper")()
+            clients[i] = h
+            h.client = C("com.ackmi.basics.networking.ClientMultiplayerBase")()
+            h.client.sent = C("java.util.ArrayList")()
+            h.game_instance = C(g + "ingame.GameInstance")()
+            h.game_instance.players = C("java.util.ArrayList")()
+            for k in [1, 2]:
+                p = C(g + "entities.PlayerNew")()
+                p.name = "Miner" + str(k)
+                p.id_byte = k
+                p.health_max = p.health = 100
+                p.breath_max = p.hunger_max = p.breath = p.hunger = j.JByte(100)
+                p.vel = C("com.badlogic.gdx.math.Vector2")()
+                p.client = h
+                for field in (
+                    "shield_active",
+                    "invincible",
+                    "invincible_respawned",
+                    "in_water",
+                    "in_water_top",
+                    "in_lava",
+                    "potion_active_stone_decr_dam",
+                    "potion_active_mud_decr_dam",
+                ):
+                    setattr(p, field, j.JBoolean(False))
+                h.game_instance.players.add(p)
+                if k == i:
+                    h.my_char = p
+            h.game_screen = C(g + "ingame.GameScreen")()
+            h.game_screen.my_char = h.my_char
+            profile = C(n + "RegisterClassesForKryo$PlayerInitial")()
+            profile.name = h.my_char.name
+            profile.colors_customization = j.JArray(j.JInt)([123] * 7)
+            login = Auth.sign(key, j.JArray(j.JByte)([i] * 32), profile)
+            [(recipient, kind, team)] = exchange(i, login)
+            assert (recipient, kind) == (i, "PlayerTeamChange")
+            h.IN_PlayerTeamChanged(team)
+
+        a, b = clients.values()
+        victim = b.my_char
+
+        def flush(h):
+            sent = h.client.sent
+            replies = exchange(h.my_char.id_byte, *list(sent))
+            sent.clear()
+            return replies
+
+        def strike(damage):
+            a.OUT_PlayerPVPDamage(2, damage, 1, 1)
+            [(to, kind, m)] = flush(a)
+            assert (to, kind, m.id, m.id_damager) == (2, "PlayerPVPDamage", 2, 1)
+            b.IN_PvPDamage(m)
+
+        a.OUT_TextPM("hello", j.JArray(j.JByte)([2]))
+        [(to, kind, m)] = flush(a)
+        assert (to, kind, m.id, str(m.text), list(m.ids_recepients)) == (
+            2,
+            "NetTextPM",
+            1,
+            "hello",
+            [2],
+        )
+        a.OUT_ProjectileSpawn(-32768 + 118, 0, 9012, 18924, -20, 1.0, 1)
+        [(to, kind, m)] = flush(a)
+        assert (to, kind, m.owner_id, m.type, m.GetPower()) == (
+            2,
+            "ProjectileSpawn",
+            1,
+            -32768 + 118,
+            1.0,
+        )
+        a.OUT_ProjectileRemove(-20, 1)
+        [(to, kind, m)] = flush(a)
+        assert (to, kind, m.id, m.owner_id) == (2, "ProjectileRemove", -20, 1)
+        a.OUT_PlayerPushed(2, -6)
+        [(to, kind, m)] = flush(a)
+        assert (to, kind) == (2, "PlayerPushed")
+        b.IN_PlayerPushed(m)
+        assert victim.vel.x == -6
+        victim.shield_active = j.JBoolean(True)
+        victim.shield_health = victim.shield_health_total = 80
+        strike(25)
+        assert victim.shield_health == 60 and victim.health == 100
+        victim.shield_active = j.JBoolean(False)
+        strike(25)
+        assert victim.health == 100  # still invincible from shield hit
+        victim.invincible = j.JBoolean(False)
+        remote = b.game_instance.FindPlayerByID(1)
+        remote.blocked = True
+        strike(25)
+        assert victim.health == 100
+        remote.blocked = False
+        victim.armor_total = 5
+        strike(25)
+        assert victim.health == 80 and victim.knocked_back
+        [(to, kind, m)] = flush(b)
+        assert (to, kind, m.id, m.health) == (1, "PlayerStats", 2, 80)
+        m.UpdatePlayer(a.game_instance.FindPlayerByID(2))
+        assert a.game_instance.FindPlayerByID(2).health == 80
+        victim.invincible = j.JBoolean(False)
+        strike(100)
+        assert (
+            victim.health == 0
+            and victim.state == 3
+            and victim.deaths == 1
+            and remote.kills == 1
+        )
+        [(to, kind, stats), (to2, kind2, death)] = flush(b)
+        assert (to, kind, stats.health) == (1, "PlayerStats", 0)
+        assert (to2, kind2, death.id_damager) == (1, "PlayerDied", 1)
+        a.IN_PlayerDied(death)
+        assert a.my_char.kills == 1 and a.game_instance.FindPlayerByID(2).deaths == 1
+        victim.SetAlive()
+        victim.SendOutStatChange()
+        [(to, kind, m)] = flush(b)
+        assert (to, kind, m.health) == (1, "PlayerStats", 100)
+        strike(50)
+        assert victim.health == 100 and victim.invincible_respawned
+        print(
+            "JVM PvP: private message, projectile, respawn, pushes, shield, invincibility, block, armor, damage, HP, death and scores passed"
+        )
+        host.stdin.close()
+        assert host.wait(timeout=5) == 0

@@ -13,7 +13,7 @@ INBOUND = (
     COMMON
     + " "
     + FROM_HOST
-    + " PlayerPosInitial PlayerInitial PlayerDisconnect QuadTreeDef QuadWithRects ServerTime Finished QuadOwnedDefNetwork OwnedQuadNetwork InventoryAdd"
+    + " PlayerPosInitial PlayerInitial PlayerDisconnect QuadTreeDef QuadWithRects ServerTime Finished QuadOwnedDefNetwork OwnedQuadNetwork InventoryAdd InventoryRemove"
 ).split()
 OUTBOUND = (
     COMMON + " " + TO_HOST + " QuadOwnClaim QuadOwnRelease QuadOwnChangeAccess"
@@ -128,13 +128,18 @@ def install(root, aliases, expand, replace):
     const-string v1, "cloud"
     invoke-virtual {v1, v0}, @Str->equalsIgnoreCase(@Str)Z
     move-result v1
+    if-nez v1, :use_cloud
+    const-string v1, "cloud-old"
+    invoke-virtual {v1, v0}, @Str->equalsIgnoreCase(@Str)Z
+    move-result v1
     if-eqz v1, :local
     :use_cloud
+    move-object v2, v0
     new-instance v0, @Cloud
     invoke-direct {v0, p0}, @Cloud-><init>(@Client)V
     iput-object v0, p0, @Client->cloud:@Cloud
     iget-object v1, p0, @Client->password:@Str
-    invoke-virtual {v0, v1}, @Cloud->open(@Str)V
+    invoke-virtual {v0, v1, v2}, @Cloud->open(@Str@Str)V
     return-void
     :local""",
     )

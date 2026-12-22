@@ -58,6 +58,12 @@ export function character(input, identity, id, team, pos) {
     colors_customization: colors,
     paid_version: false,
   };
+  // Cosmetic character counters, never used for authorization or rewards.
+  for (const field of ['kills', 'deaths', 'mins_played']) {
+    const n = input[field];
+    profile[field] = Number.isInteger(n) && n >= 0 && n <= 32767 ? n : 0;
+  }
+  profile.wings_equipped = input.wings_equipped === -122 ? -122 : -121;
   for (const field of [
     'hair_sel',
     'chest_sel',
@@ -72,7 +78,6 @@ export function character(input, identity, id, team, pos) {
     'neck_equipped',
     'shoulders_equipped',
     'waist_equipped',
-    'wings_equipped',
   ]) {
     const n = input[field] ?? 0;
     if (!Number.isInteger(n) || n < -32768 || n > 32767)

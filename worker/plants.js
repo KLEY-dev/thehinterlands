@@ -1,4 +1,4 @@
-import { AIR, TILE, SIDE, LEAF, chunkId, surface } from './terrain.js';
+import { AIR, TILE, SIDE, LEAF, chunkId, wrap } from './terrain.js';
 import { item } from './objects.js';
 
 // Tree types in 0.449: poplar, cherry, walnut, tomato, turmeric, tulip, cactus.
@@ -29,20 +29,52 @@ export class Plants {
     this.sql.exec(
       'CREATE TABLE IF NOT EXISTS vegetation(pos INTEGER PRIMARY KEY, tree TEXT, updated INTEGER)',
     );
-    for (let x = 4; x < SIDE - 3; x++) {
-      const y = surface(x);
-      if (x % 7 !== 0 && x % 7 !== 3) continue;
-      if (
-        Math.abs(x - 352) < 3 ||
-        world.terrain.get(x, y - 1, true) !== -126 ||
-        world.terrain.get(x, y, true) !== AIR
-      )
-        continue;
-      this.trees.set(
-        xy(x, y),
-        plant(x, y, (x % 7 === 0 ? 0 : 3) + (x % 3), true),
-      );
-    }
+    // Persist pending regrowth so a disconnect between hits or an isolate
+    // restart does not permanently prevent grass growing back.
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS grass(pos INTEGER PRIMARY KEY, due INTEGER)',
+    );
+    for (const { pos, due } of this.sql.exec('SELECT * FROM grass'))
+      this.grass.set(pos, due);
+    if (world.terrain.trees) {
+      const updated = Date.now();
+      for (const [
+        x_tile,
+        y_tile,
+        type,
+        height_tiles,
+        height_max,
+        age,
+        fruit_num,
+        fruit_age,
+      ] of world.terrain.trees) {
+        this.trees.set(xy(x_tile, y_tile), {
+          x_tile,
+          y_tile,
+          type,
+          height_tiles,
+          height_max,
+          age,
+          fruit_num,
+          fruit_age,
+          updated,
+        });
+      }
+    } else
+      for (let x = 4; x < SIDE - 3; x++) {
+        const y = world.terrain.surface(x);
+        if (x % 7 !== 0 && x % 7 !== 3) continue;
+        if (
+          Math.abs(x - 352) < 3 ||
+          world.terrain.get(x, y - 1, true) !== -126 ||
+          world.terrain.get(x, y, true) !== AIR
+        )
+          continue;
+        this.trees.set(
+          xy(x, y),
+          plant(x, y, (x % 7 === 0 ? 0 : 3) + (x % 3), true),
+        );
+      }
     // A null row marks a felled natural tree. Only changed plants need storage.
     for (const { pos, tree, updated } of this.sql.exec(
       'SELECT * FROM vegetation',
@@ -80,6 +112,7 @@ export class Plants {
       !this.world.canUse(p, x * TILE, y * TILE)
     )
       return;
+    x = wrap(x, SIDE);
     const pos = xy(x, y),
       t = this.trees.get(pos),
       chunk = chunkId(x, y);
@@ -146,12 +179,16 @@ export class Plants {
     // Exposed dirt near the surface can grass over after mining or building.
     for (const row of [y, y - 1])
       if (
-        row >= surface(x) - 6 &&
+        row >= terrain.surface(x) - 6 &&
         row < SIDE - 1 &&
         terrain.get(x, row, true) === -127 &&
         terrain.get(x, row + 1, true) === AIR
-      )
-        this.grass.set(xy(x, row), Date.now() + growth);
+      ) {
+        const pos = xy(x, row),
+          due = Date.now() + growth;
+        this.grass.set(pos, due);
+        this.sql.exec('INSERT OR REPLACE INTO grass VALUES(?,?)', pos, due);
+      }
   }
   grow(now) {
     if (now < this.next) return;
@@ -160,10 +197,12 @@ export class Plants {
       if (!t.updated || now - t.updated < growth) continue;
       const steps = Math.floor((now - t.updated) / growth);
       const height = Math.min(t.height_max, t.height_tiles + steps);
+      // Tree.FRUIT_MAX and FRUIT_MAX_PLANT. Generated trees can already
+      // bear fruit before reaching their final height; do not discard it.
       const count =
         height === t.height_max
-          ? Math.min(t.type < 3 ? 3 : 1, t.fruit_num + steps)
-          : 0;
+          ? Math.min(t.type < 3 ? 6 : 3, t.fruit_num + steps)
+          : t.fruit_num;
       if (height === t.height_tiles && count === t.fruit_num) continue;
       t.height_tiles = height;
       t.fruit_num = count;
@@ -174,6 +213,7 @@ export class Plants {
     for (const [pos, due] of this.grass) {
       if (now < due) continue;
       this.grass.delete(pos);
+      this.sql.exec('DELETE FROM grass WHERE pos=?', pos);
       const x = pos % SIDE,
         y = Math.floor(pos / SIDE),
         terrain = this.world.terrain;
@@ -183,13 +223,12 @@ export class Plants {
       )
         continue;
       terrain.set(x, y, true, -126);
-      for (const type of [AIR, -126])
-        this.world.broadcast(
-          'TileSetTypeFG',
-          { x: x * TILE + 16, y: y * TILE + 16, type },
-          null,
-          chunkId(x, y),
-        );
+      this.world.broadcast(
+        'TileSetTypeFG',
+        { x: x * TILE + 16, y: y * TILE + 16, type: -126 },
+        null,
+        chunkId(x, y),
+      );
     }
   }
 }

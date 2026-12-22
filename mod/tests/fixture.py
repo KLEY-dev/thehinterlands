@@ -56,16 +56,14 @@ stub(
     "LoadPlayerQuads SavePlayerQuads LoadServerStuff SaveServerStuff FindPlayerByID",
 )
 stub(n + "PlayerConnHinterLands", "player conn pendingColor verified challenge issued")
-stub(
-    g + "entities/PlayerNew",
-    "name team device_hashkey paid_version",
-    extra=".field public id_byte:B\n.method public GetMinsPlayed()Ljava/lang/Short;\n .locals 1\n const/4 v0, 0x2\n invoke-static {v0}, Ljava/lang/Short;->valueOf(S)Ljava/lang/Short;\n move-result-object v0\n return-object v0\n.end method",
-)
-stub(g + "ingame/GameInstance", "world")
 stub(w + "World_2015_07_26", "name seed biome_current")
 stub(w + "Biome2016", "quads_owned_array")
 stub(b + "ServerMultiplayerBase$PlayerConnection", "id state")
-stub(b + "NetworkingOther", "kryo kryo_lock")
+stub(
+    b + "NetworkingOther",
+    "kryo kryo_lock",
+    extra=".field public static ID_EVERYONE_OR_SERVER:B\n",
+)
 stub(n + "RegisterClassesForKryo$PlayerInitial", "team id device_hashkey name")
 stub(
     b + "ServerMultiplayerBase",
@@ -159,6 +157,7 @@ for packet in (SHARED + " " + FROM_HOST + " " + TO_HOST).split() + [
     "Finished",
     "ServerTime",
     "InventoryAdd",
+    "InventoryRemove",
     "QuadOwnClaim",
     "QuadOwnRelease",
     "QuadOwnChangeAccess",
@@ -172,3 +171,128 @@ for packet in (SHARED + " " + FROM_HOST + " " + TO_HOST).split() + [
     stub(name, " ".join(fields))
 for folder in ["utils", "math", "files"]:
     shutil.copytree(base / d / folder, test / d / folder, dirs_exist_ok=True)
+
+
+# Run both sides of combat through the shipped network handlers. Retain actual
+# damage, shields, armor subtraction, invincibility, death and score logic.
+# Only skip graphics, equipment lookup, achievements and network I/O.
+def routine(name, signature):
+    return (
+        re.search(
+            r"(?ms)^\.method public " + re.escape(signature) + r".*?^\.end method",
+            source(name),
+        )[0]
+        + "\n"
+    )
+
+
+player = g + "entities/PlayerNew"
+helper = n + "ClientNetworkHelper"
+packet = n + "RegisterClassesForKryo$"
+for kind in [
+    "PlayerPVPDamage",
+    "PlayerPushed",
+    "PlayerDied",
+    "PlayerStats",
+    "ProjectileSpawn",
+    "ProjectileRemove",
+    "NetTextPM",
+]:
+    write(packet + kind, source(packet + kind))
+
+stub(g + "ingame/GameInstance", "world players", "FindPlayerByID")
+stub(g + "ingame/GameScreen", "my_char")
+stub(
+    "com/ackmi/basics/common/Game",
+    extra=""".field public static GAME_PLAY_TYPE:Ljava/lang/Byte;
+.field public static GAME_PLAY_CREATIVE:Ljava/lang/Byte;
+.field public static RequestInterstitial:Ljava/lang/Boolean;
+.field public static ainterface:Lcom/ackmi/basics/common/Interface;
+""",
+)
+write(
+    "com/ackmi/basics/common/Interface",
+    """.class public interface abstract Lcom/ackmi/basics/common/Interface;
+.super Ljava/lang/Object;
+.method public abstract UnlockAchive(I)V
+.end method
+""",
+)
+stub(
+    b + "ClientMultiplayerBase",
+    extra=f""".field public sent:Ljava/util/ArrayList;
+.method public OUT_SendReliable(Ljava/lang/Object;B)V
+ .locals 1
+ iget-object v0,p0,L{b}ClientMultiplayerBase;->sent:Ljava/util/ArrayList;
+ invoke-virtual {{v0,p1}},Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
+ return-void
+.end method
+""",
+)
+
+
+# Capture stats just before floating damage text is drawn, and stop after
+# updating the two score counters but before refreshing the social window.
+def through(code, anchor):
+    assert code.count(anchor) == 1, anchor
+    return code[: code.index(anchor) + len(anchor)]
+
+
+stats = (
+    through(routine(player, "SendOutStatChange()V"), "->OUT_PlayerStats(BSBB)V")
+    + "\n :cond_6\n return-void\n.end method\n"
+)
+score = (
+    through(
+        routine(helper, "IN_PlayerDied("), f"iput-short v5, v2, L{player};->kills:S"
+    )
+    + "\n :cond_0\n :cond_9\n return-void\n.end method\n"
+)
+remove = (
+    through(
+        routine(helper, "OUT_ProjectileRemove("),
+        "->OUT_SendReliable(Ljava/lang/Object;B)V",
+    )
+    + "\n return-void\n.end method\n"
+)
+stub(
+    helper,
+    "my_char client game_instance game_screen",
+    "IN_PvPDamage IN_PlayerPushed IN_PlayerTeamChanged OUT_PlayerPVPDamage OUT_PlayerStats OUT_PlayerPushed OUT_ProjectileSpawn OUT_TextPM",
+    score + remove + routine(helper, "OUT_PlayerDied(L"),
+)
+# Include inherited fields referenced via PlayerNew without pulling in the
+# Android physics/rendering class hierarchy.
+methods = (
+    routine(player, "Damage(IB)V")
+    + routine(player, "DamageByPlayer(")
+    + routine(player, "SetAlive()V")
+    + stats
+)
+fields = set(re.findall(r"L" + player + r";->(\w+:[^\s]+)", methods))
+fields.update(["blocked:Z", "kills:S", "deaths:S", "id_byte:B"])
+extra = "".join(
+    ".field public "
+    + ("static " if field.split(":")[0].isupper() else "")
+    + field
+    + "\n"
+    for field in sorted(fields)
+)
+extra += f""".method public GetName()Ljava/lang/String;
+ .locals 1
+ iget-object v0,p0,L{player};->name:Ljava/lang/String;
+ return-object v0
+.end method
+.method public GetTotalArmor()V
+ .locals 0
+ return-void
+.end method
+.method public GetMinsPlayed()Ljava/lang/Short;
+ .locals 1
+ const/4 v0, 0x2
+ invoke-static {{v0}}, Ljava/lang/Short;->valueOf(S)Ljava/lang/Short;
+ move-result-object v0
+ return-object v0
+.end method
+"""
+stub(player, "name team device_hashkey paid_version", extra=extra + methods)

@@ -1,7 +1,16 @@
-import { AIR, SIDE, TILE, PIXELS, surface } from './terrain.js';
+import {
+  AIR,
+  SIDE,
+  TILE,
+  PIXELS,
+  wrap,
+  deltaX,
+  distance,
+  WATER,
+  LAVA,
+} from './terrain.js';
 import { item, validItem, stackSize } from './objects.js';
 
-const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const tile = (v) => Math.floor(v / TILE);
 const ENEMY = 'Enemy',
@@ -18,6 +27,41 @@ const loot = new Map([
   [SHEEP + 1, 120],
   [SHEEP + 2, 132],
 ]);
+// WorldNew cutoffs and Enemy.GetSize use pixel heights, not tile indices.
+const stone = Math.floor(PIXELS * 0.7),
+  air = Math.floor(PIXELS * 0.8);
+export function enemySize(y, roll = Math.floor(Math.random() * 100)) {
+  const [large, medium] =
+    y > air - 10 * TILE ? [5, 20] : y > stone - 10 * TILE ? [15, 60] : [30, 80];
+  return roll < large ? 3 : roll < medium ? 2 : 1;
+}
+export function healthFor(type, size) {
+  const table =
+    type === TAR + 2
+      ? [40, 200, 400]
+      : type === TAR + 3
+        ? [60, 300, 600]
+        : [20, 100, 200];
+  return table[size - 1];
+}
+// GameInstance picks bats 1/20 by day, 19/20 by night, with a further
+// coin flip below the stone cutoff. Remaining spawns are depth-specific tars.
+export function enemyType(
+  y,
+  hour,
+  roll = Math.floor(Math.random() * 20),
+  coin = Math.random(),
+) {
+  const night = hour > 18 || hour < 6;
+  if ((roll === 0) !== night || (y < stone && coin < 0.5)) return BAT;
+  return y > stone ? TAR : y > PIXELS / 2 ? TAR + 2 : TAR + 3;
+}
+function nextId(map) {
+  for (let id = 0; id < 128; id++) if (!map.has(id)) return id;
+  throw Error('Entity limit');
+}
+const inRange = (a, b) =>
+  Math.abs(deltaX(a.x, b.x)) <= 2880 && Math.abs(a.y - b.y) <= 1800;
 // Active-session entities. The original client animates pickups and credits the
 // target's inventory itself, and handles player contact damage in PlayerNew.
 export class Life {
@@ -28,13 +72,13 @@ export class Life {
     this.fish = new Map();
     this.mobs = new Map();
     this.nextDrop = 0;
-    this.nextMob = 0;
+
     this.last = 0;
   }
   solid(x, y) {
-    if (x < 0 || x >= PIXELS || y < 0 || y >= PIXELS) return true;
+    if (y < 0 || y >= PIXELS) return true;
     const type = this.world.terrain.get(tile(x), tile(y), true);
-    return type !== AIR && type !== -100 && type !== -99;
+    return type !== AIR && type !== WATER && type !== LAVA;
   }
   drop(x, y, item_type, count = 1, velocity = 0) {
     if (!validItem(item_type) || !stackSize(count)) return;
@@ -42,7 +86,7 @@ export class Life {
     const collectable_id = (this.nextDrop = (this.nextDrop + 1) % 32768);
     const now = Date.now();
     const packet = {
-      x: Math.round(x),
+      x: wrap(Math.round(x)),
       y: Math.round(y),
       item_type,
       count,
@@ -77,16 +121,27 @@ export class Life {
   villagers(p) {
     // NPCInitial selects the built-in character/dialogue by id. Its GetNPC()
     // does not copy coordinates; send the matching position packet as well.
-    for (const [i, tx] of [347, 357, 365].entries()) {
-      const pos = { id: -128 + i, x: tx * TILE, y: surface(tx) * TILE };
+    for (let i = 0; i < 3; i++) {
+      const x = this.world.spawn.x - 4 * TILE * (i + 1);
+      const pos = {
+        id: -128 + i,
+        x,
+        y: this.world.terrain.surface(tile(x)) * TILE,
+      };
       p.send('NPCInitial', pos);
       p.send('NPCUpdateUDP', { ...pos, dir: 1 });
     }
   }
   join(p) {
     for (const b of this.bugs.values()) p.send('BugSpawned', b);
-    for (const { stateHealth, ...fish } of this.fish.values())
+    for (const { stateHealth, ...fish } of this.fish.values()) {
       p.send('TroutSpawned', fish);
+      p.send('TroutUpdateTCP', {
+        id_entity: fish.id_byte,
+        state: fish.state,
+        health: stateHealth,
+      });
+    }
     for (const { packet } of this.drops.values())
       p.send('CollectableSpawn', { ...packet, vel_init: 0 });
     for (const m of this.mobs.values()) {
@@ -104,82 +159,147 @@ export class Life {
     return data;
   }
   populate(p, now) {
-    if (now < p.spawnAt) return;
-    p.spawnAt = now + 12000;
-    const near = [...this.mobs.values()].filter(
-      (m) => distance(p.profile, m) < 1300,
-    );
-    const underground = tile(p.profile.y) < surface(tile(p.profile.x)) - 5;
-    if (!underground) {
-      const tx = tile(p.profile.x);
-      const id = Math.floor(tx / 116),
-        center = id * 116 + 58;
-      if (
-        center < SIDE &&
-        Math.abs(center - tx) < 40 &&
-        !this.fish.has(id) &&
-        this.world.terrain.get(center, 350, true) === -100
-      ) {
-        const fish = {
-          x: center * TILE,
-          y: 350 * TILE,
-          id_byte: id,
-          size: 1,
-          state: 1,
-        };
-        this.fish.set(id, fish);
+    // Seed an initial population on join. Subsequent attempts follow the
+    // separate 5 / 10 / 30 second GameInstance timers.
+    const initial = p.nextFish === undefined;
+    if (!initial && now < p.nextFish && now < p.nextBug && now < p.nextLand)
+      return;
+    const { terrain } = this.world,
+      player = p.profile,
+      tx = tile(player.x),
+      ty = tile(player.y);
+    const near = (map, group) =>
+      [...map.values()].filter(
+        (m) => (!group || m.group === group) && inRange(player, m),
+      ).length;
+    const surface = ty >= terrain.surface(tx) - 5;
+    let fishCount = near(this.fish),
+      bugCount = near(this.bugs);
+    // Probe actual water, including when swimming below the ocean surface.
+    if (initial || now >= p.nextFish) {
+      p.nextFish = now + 5000;
+      for (const offset of [6, -6, 12, -12, 18, -18, 24, -24, 30, -30]) {
+        if (fishCount >= 4) break;
+        const col = wrap(tx + offset, SIDE),
+          x = col * TILE,
+          top = terrain.surface(col);
+        const row = [ty, ty - 2, top - 2, top - 3].find(
+          (y) =>
+            y >= 1 &&
+            y < SIDE &&
+            Math.abs(y - ty) < 40 &&
+            terrain.get(col, y, true) === WATER,
+        );
+        if (
+          row === undefined ||
+          [...this.fish.values()].some(
+            (f) => distance(f, { x, y: row * TILE }) < TILE,
+          )
+        )
+          continue;
+        const id_byte = nextId(this.fish),
+          fish = { x, y: row * TILE, id_byte, size: 2, state: 1 };
+        this.fish.set(id_byte, { ...fish, stateHealth: healthFor(null, 2) });
         this.world.broadcast('TroutSpawned', fish);
-      }
-      const area = Math.floor(tx / 32);
-      if (!this.bugs.has(area)) {
-        const x = clamp(tx + 6, 0, SIDE - 1);
-        const bug = {
-          x: x * TILE,
-          y: (surface(x) + 1) * TILE,
-          id: area,
-          type: -128 + (area % 2),
-        };
-        this.bugs.set(area, bug);
-        this.world.broadcast('BugSpawned', bug);
+        fishCount++;
+        if (!initial) break;
       }
     }
-    const kinds = underground
-      ? [BAT, TAR + 2, TAR + 3]
-      : [SHEEP, SHEEP + 1, SHEEP + 2, TAR, BAT];
-    for (const type of kinds) {
-      if (this.mobs.size >= 20 || near.some((m) => m.type === type)) continue;
-      const group = type >= SHEEP ? STOCK : ENEMY;
-      const offset = [-9, 12, -16, 19, -22][kinds.indexOf(type)];
-      const tx = clamp(tile(p.profile.x) + offset, 1, SIDE - 2);
-      let x = tx * TILE,
-        y = surface(tx) * TILE;
-      if (underground) {
-        y = Math.floor(p.profile.y / TILE) * TILE;
-        for (let i = 0; i < Math.abs(offset) && this.solid(x, y); i++)
-          x -= Math.sign(offset) * TILE;
-        if (Math.abs(x - p.profile.x) < 96 || this.solid(x, y)) continue;
+    if (initial || now >= p.nextBug) {
+      p.nextBug = now + 10000;
+      // GameInstance chooses a nearby tree that has no resident bug.
+      const candidates = [];
+      for (const t of this.world.plants.trees.values()) {
+        const x = t.x_tile * TILE,
+          y = (t.y_tile + 1) * TILE;
+        if (
+          Math.abs(deltaX(x, player.x)) > 2880 ||
+          Math.abs(y - player.y) > 600
+        )
+          continue;
+        if (![...this.bugs.values()].some((b) => b.x === x && b.y === y))
+          candidates.push({ x, y });
       }
-      if (type === BAT && !underground) y += 4 * TILE;
-      if (this.solid(x, y)) continue;
-      while (this.mobs.has(this.nextMob))
-        this.nextMob = (this.nextMob + 1) % 128;
-      const id = this.nextMob;
-      this.nextMob = (id + 1) % 128;
-      const m = {
-        id,
-        group,
-        x,
-        y,
-        type,
-        size: 1,
-        health: 20,
-        state: 0,
-        dir: 1,
-        vy: 0,
-        hitAt: 0,
-      };
-      this.mobs.set(id, m);
-      this.world.broadcast(group + 'Spawned', this.spawnPacket(m));
+      while (bugCount < 4 && candidates.length) {
+        const [point] = candidates.splice(
+          Math.floor(Math.random() * candidates.length),
+          1,
+        );
+        const id = nextId(this.bugs),
+          bug = { ...point, id, type: -128 + Math.floor(Math.random() * 2) };
+        this.bugs.set(id, bug);
+        this.world.broadcast('BugSpawned', bug);
+        bugCount++;
+        if (!initial) break;
+      }
+    }
+    if (!initial && now < p.nextLand) return;
+    p.nextLand = now + 30000;
+    for (const group of [STOCK, ENEMY]) {
+      if (group === STOCK && !surface) continue;
+      const cap = group === STOCK ? 4 : 3;
+      let count = near(this.mobs, group);
+      const side = Math.random() < 0.5 ? -30 : 30;
+      const offsets = initial
+        ? [-9, 12, -16, 19, -22, 26, -30, 34]
+        : [side, -side];
+      for (const offset of offsets) {
+        if (count >= cap) break;
+        const col = wrap(tx + (group === STOCK ? offset : -offset), SIDE),
+          x = col * TILE;
+        const type =
+          group === STOCK
+            ? SHEEP + (initial ? count % 3 : Math.floor(Math.random() * 3))
+            : enemyType(player.y, Math.floor(this.world.clock() / 60));
+        let row = terrain.surface(col);
+        if (!surface) {
+          // Find a real cave opening rather than spawning inside stone.
+          row = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
+            .map((d) => ty + d)
+            .find(
+              (y) =>
+                y > 0 &&
+                y < SIDE - 2 &&
+                terrain.get(col, y, true) === AIR &&
+                terrain.get(col, y + 1, true) === AIR,
+            );
+          if (row === undefined) continue;
+        } else if (type === BAT) row += 4;
+        else if (!this.solid(x, row * TILE - 1)) continue;
+        const y = row * TILE;
+        if (
+          [...this.mobs.values()].some(
+            (m) => m.group === group && distance(m, { x, y }) < TILE * 2,
+          )
+        )
+          continue;
+        if (
+          this.solid(x, y) ||
+          this.solid(x, y + TILE) ||
+          !inRange(player, { x, y })
+        )
+          continue;
+        const id = nextId(this.mobs),
+          size = group === STOCK ? 2 : enemySize(y);
+        const m = {
+          id,
+          group,
+          x,
+          y,
+          type,
+          size,
+          health: healthFor(type, size),
+          state: 1,
+          dir: 1,
+          vy: 0,
+          hitAt: 0,
+        };
+        this.mobs.set(id, m);
+        count++;
+        this.world.broadcast(group + 'Spawned', this.spawnPacket(m));
+        this.world.broadcast(group + 'UpdateTCP', this.stats(m));
+        if (!initial) break;
+      }
     }
   }
   removeMob(m) {
@@ -200,9 +320,12 @@ export class Life {
       !Number.isInteger(damage)
     )
       return;
-    if (damage === -1 && m.type === SHEEP && !m.sheared) {
+    if (damage === -1 && m.group === STOCK && !m.sheared) {
+      if (m.type === SHEEP + 1 && !p.canMilk) return;
       m.sheared = now;
-      this.drop(m.x, m.y, item(66));
+      if (m.type === SHEEP + 1)
+        p.send('InventoryRemove', { item_type: item(62), item_count: 1 });
+      this.drop(m.x, m.y, item([66, 122, 134][m.type - SHEEP]));
     } else if (damage > 0 && damage <= 32767)
       m.health = Math.max(0, m.health - damage);
     else return;
@@ -211,18 +334,31 @@ export class Life {
     this.world.broadcast(m.group + 'UpdateTCP', this.stats(m));
     if (!m.health) {
       this.removeMob(m);
-      this.drop(m.x, m.y, item(loot.get(m.type)));
-      if (m.group === ENEMY) this.drop(m.x + 8, m.y, item(160));
-      else if (m.type === SHEEP && !m.sheared)
+      // Enemy.DROPS and DROPS_GOLD: upper gold bound is exclusive.
+      const amount = m.group === ENEMY ? [1, 5, 10][m.size - 1] : 1;
+      this.drop(m.x, m.y, item(loot.get(m.type)), amount);
+      if (m.group === ENEMY) {
+        const upper = [5, 10, 20][m.size - 1];
+        this.drop(
+          m.x + 8,
+          m.y,
+          item(160),
+          amount + Math.floor(Math.random() * (upper - amount)),
+        );
+      } else if (m.type === SHEEP && !m.sheared)
         this.drop(m.x + 8, m.y, item(67));
     }
   }
   receive(p, kind, d) {
     if (kind === 'BugRemove') {
       const bug = this.bugs.get(d.id);
-      if (!bug || distance(bug, p.profile) > 640) return;
+      if (!bug || distance(bug, p.profile) > 2 * TILE + 48) return;
       this.bugs.delete(d.id);
-      this.world.broadcast(kind, { id: d.id, reason: -127 }, p);
+      this.world.broadcast(
+        kind,
+        { id: d.id, reason: d.reason === -125 ? -125 : -127 },
+        p,
+      );
       return;
     }
     if (kind === 'MobDamage' && d.type === 2) {
@@ -231,12 +367,11 @@ export class Life {
         !fish ||
         distance(fish, p.profile) > 640 ||
         !Number.isInteger(d.damage) ||
-        d.damage === 0 ||
-        d.damage < -1
+        d.damage <= 0 ||
+        d.damage > 32767
       )
         return;
-      const health =
-        d.damage === -1 ? 0 : Math.max(0, (fish.stateHealth ?? 20) - d.damage);
+      const health = Math.max(0, fish.stateHealth - d.damage);
       this.world.broadcast('TroutUpdateTCP', {
         id_entity: d.id,
         state: health ? 1 : 3,
@@ -280,10 +415,20 @@ export class Life {
     const dt = clamp((now - this.last) / 1000, 0, 0.15);
     this.last = now;
     for (const p of players) this.populate(p, now);
+    for (const [id, bug] of this.bugs)
+      if (!players.some((p) => inRange(p.profile, bug))) {
+        this.bugs.delete(id);
+        this.world.broadcast('BugRemove', { id, reason: -128 });
+      }
     for (const [id, fish] of this.fish) {
-      const dir = Math.cos(now / 3000) > 0 ? 1 : 0;
-      const x = fish.x + (dir ? 1 : -1) * 30 * dt;
-      if (this.world.terrain.get(tile(x), tile(fish.y), true) === -100)
+      if (!players.some((p) => inRange(p.profile, fish))) {
+        this.fish.delete(id);
+        this.world.broadcast('TroutRemoved', { id_byte: id });
+        continue;
+      }
+      const dir = Math.cos(now / 3000 + id) > 0 ? 1 : -1;
+      const x = wrap(fish.x + dir * 30 * dt);
+      if (this.world.terrain.get(tile(x), tile(fish.y), true) === WATER)
         fish.x = x;
       this.world.broadcast('TroutUpdateUDP', {
         id_byte: id,
@@ -298,14 +443,15 @@ export class Life {
         continue;
       }
       const b = d.packet;
-      const x = Math.round(b.x + d.vx * dt);
+      const x = wrap(Math.round(b.x + d.vx * dt));
       if (!this.solid(x, b.y)) b.x = x;
       this.fall(b, d, dt);
       d.vx *= d.vy === 0 ? 0.3 : 0.94;
       if (now >= d.ready) {
         const target = players.find(
           (p) =>
-            Math.abs(p.profile.x - b.x) <= 90 &&
+            !p.dead &&
+            Math.abs(deltaX(p.profile.x, b.x)) <= 90 &&
             Math.abs(p.profile.y + 20 - b.y) <= 105,
         );
         if (target) this.removeDrop(id, target);
@@ -316,7 +462,7 @@ export class Life {
         .map((p) => p.profile)
         .reduce((a, b) => (distance(a, m) < distance(b, m) ? a : b));
       const dist = distance(target, m);
-      if (dist > 1800) {
+      if (!players.some((p) => inRange(p.profile, m))) {
         this.removeMob(m);
         continue;
       }
@@ -324,10 +470,12 @@ export class Life {
         ox = m.x,
         oy = m.y;
       const chase = m.group === ENEMY && dist < 650;
-      const dx = chase ? target.x - m.x : Math.sin(now / 3000 + m.id * 5) * 80;
+      const dx = chase
+        ? deltaX(target.x, m.x)
+        : Math.sin(now / 3000 + m.id * 5) * 80;
       const speed = chase ? 88 : 32;
-      if (Math.abs(dx) > 5) m.dir = dx > 0 ? 1 : 0;
-      const x = m.x + clamp(dx, -speed * dt, speed * dt);
+      if (Math.abs(dx) > 5) m.dir = dx > 0 ? 1 : -1;
+      const x = wrap(m.x + clamp(dx, -speed * dt, speed * dt));
       if (m.type === BAT) {
         const y =
           m.y +
@@ -351,7 +499,7 @@ export class Life {
         this.fall(m, m, dt);
       }
       m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
-      const regrow = m.sheared && now - m.sheared > 120000;
+      const regrow = m.sheared && now - m.sheared >= 30000;
       if (regrow) m.sheared = 0;
       if (prev !== m.state || regrow)
         this.world.broadcast(m.group + 'UpdateTCP', this.stats(m));
