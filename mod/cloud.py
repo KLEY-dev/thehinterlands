@@ -3,11 +3,21 @@
 from pathlib import Path
 
 COMMON = "Login PlayerUpdateUDP PlayerUpdateTCP PlayerTeamChange NetText2 TileSetTypeFG TileSetTypeBG TileFGToBG TileBGToFG"
+SHARED = "TreeRemove ItemPlaceInWorld WorldItemRemove DoorInteract SignText ChestAddItem ChestRemoveItem ChestRemoveItemCount ChestRemoveAll ChestMoveItem CollectableSpawn ItemHeldChanged PlayerStats PlayerDied PlayerBuff PlayerPushed PlayerPVPDamage NetTextPM ProjectileRemove ProjectileSpawn BugRemove"
+FROM_HOST = "TreeNetwork TreeUpdate ChestSendItems CollectableCollected CollectableRemoved EnemySpawned EnemyUpdateUDP EnemyUpdateTCP EnemyRemoved LiveStockSpawned LiveStockUpdateUDP LiveStockUpdateTCP LiveStockRemoved NPCInitial NPCUpdateUDP BugSpawned TroutSpawned TroutUpdateUDP TroutUpdateTCP TroutRemoved"
+TO_HOST = (
+    "TreeAdd TreeHarvest MobDamage ChestRequestItems ChestDoneUsing TimeSet SpawnSet"
+)
+COMMON += " " + SHARED
 INBOUND = (
     COMMON
+    + " "
+    + FROM_HOST
     + " PlayerPosInitial PlayerInitial PlayerDisconnect QuadTreeDef QuadWithRects ServerTime Finished QuadOwnedDefNetwork OwnedQuadNetwork InventoryAdd"
 ).split()
-OUTBOUND = (COMMON + " QuadOwnClaim QuadOwnRelease QuadOwnChangeAccess").split()
+OUTBOUND = (
+    COMMON + " " + TO_HOST + " QuadOwnClaim QuadOwnRelease QuadOwnChangeAccess"
+).split()
 
 
 def descriptor(kind):
@@ -191,6 +201,10 @@ def install(root, aliases, expand, replace):
     iget-object v4, v0, @Screen->client:@Client
     iget-object v4, v4, @Client->cloud:@Cloud
     if-eqz v4, :original_spawn
+    # Subsequent PlayerPosInitial messages set a bed, not a teleport.
+    iget v4, v0, @Screen->state:I
+    const/4 v5, 0x2
+    if-eq v4, v5, :original_spawn
     iget-object v4, v0, @Screen->my_char:@Player
     const/4 v5, 0x0
     iput v5, v4, @Player->spawn_x:F

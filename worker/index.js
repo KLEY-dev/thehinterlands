@@ -34,7 +34,7 @@ export class HinterlandsWorld extends DurableObject {
       return Response.json(
         {
           game: 'The HinterLands',
-          protocol: 'cloud-1',
+          protocol: 'cloud-2',
           online: this.world.online.length,
           capacity: 8,
           endpoint: `wss://${url.host}/play`,
@@ -46,13 +46,20 @@ export class HinterlandsWorld extends DurableObject {
       return new Response('World full', { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
-    const session = this.world.connect(server);
+    const session = this.world.connect(
+      server,
+      request.headers.get('X-Hinterlands-Entities') === '2',
+    );
     const timeout = setTimeout(() => {
       if (!session.profile) end(4001, 'Login timeout');
     }, 60000);
     const end = (code, reason) => {
       clearTimeout(timeout);
       this.world.leave(session);
+      if (!this.world.online.length) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
       try {
         server.close(code, reason);
       } catch {
@@ -62,7 +69,10 @@ export class HinterlandsWorld extends DurableObject {
     server.addEventListener('message', (event) => {
       try {
         this.world.receive(session, event.data);
-        if (session.profile) clearTimeout(timeout);
+        if (session.profile) {
+          clearTimeout(timeout);
+          this.timer ??= setInterval(() => this.world.tick(), 100);
+        }
       } catch (error) {
         console.warn('World message rejected', error.name);
         end(4002, 'Invalid login or packet');

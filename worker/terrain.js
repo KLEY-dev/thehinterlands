@@ -17,7 +17,9 @@ export function drop(type) {
 export const chunkId = (x, y) =>
   Math.floor(x / LEAF) + 16 * Math.floor(y / LEAF);
 
-function surface(x) {
+const pond = (x) => Math.abs((x % 116) - 58) <= 6;
+export function surface(x) {
+  if (Math.abs((x % 116) - 58) <= 8) return pond(x) ? 348 : 352;
   if (Math.abs(x - 352) < 15) return 352;
   return 352 + Math.round(6 * Math.sin((x - 352) / 14) + 2 * Math.sin(x / 5));
 }
@@ -25,8 +27,9 @@ function surface(x) {
 // A deterministic mining world; only player changes need disk storage.
 function generated(x, y, fg, top) {
   const depth = top - y;
+  if (pond(x) && fg && y >= top && y < 352) return -100;
+  if (pond(x) && fg && depth > 0 && depth < 4) return -112;
   if (depth <= 0) {
-    if (fg && x % 23 === 0 && depth > -5 && Math.abs(x - 352) > 15) return -124;
     return AIR;
   }
   if (!fg) return depth < 4 ? AIR : -127;
@@ -97,7 +100,11 @@ export class Terrain {
           mat = data[2 * (y * LEAF + x) + Number(fg)];
         do {
           x++;
-        } while (x < LEAF && data[2 * (y * LEAF + x) + Number(fg)] === mat);
+        } while (
+          mat !== -126 &&
+          x < LEAF &&
+          data[2 * (y * LEAF + x) + Number(fg)] === mat
+        );
         if (mat === AIR) continue;
         const key = `${start}:${x}:${mat}`;
         let rect = previous.get(key);
