@@ -9,6 +9,7 @@ const catalog = `https://raw.githubusercontent.com/KLEY-dev/thehinterlands/${pro
 const url = new URL('https://1vcian.me/Vetro/app/');
 url.search = new URLSearchParams({
   embed: '1',
+  cpus: '2',
   profile: 'tablet-light',
   app: app.id,
   catalog,
@@ -32,6 +33,12 @@ const report = (s) =>
   );
 try {
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const sh = (cmd) =>
+    page.evaluate(
+      async (command) => (await window.vetroAndroid.shell(command)).stdout,
+      cmd,
+    );
+  let retries = 0;
   const start = Date.now();
   let ready = false;
   while (Date.now() - start < 480000) {
@@ -53,14 +60,22 @@ try {
       ready = true;
       break;
     }
-    if (state?.phase === 'failed') break;
+    if (state?.phase === 'failed') {
+      report(
+        await sh(
+          'ls -l /system/bin/pm; command -v pm; getprop sys.boot_completed; df -h /data',
+        ),
+      );
+      if (++retries > 1) break;
+      await page.evaluate((id) => {
+        window.postMessage(
+          { type: 'vetro:open-app', app: id },
+          location.origin,
+        );
+      }, app.id);
+    }
   }
   if (!ready) throw Error('Android did not confirm installation and launch');
-  const sh = (cmd) =>
-    page.evaluate(
-      async (command) => (await window.vetroAndroid.shell(command)).stdout,
-      cmd,
-    );
   const focus = () => sh('dumpsys window | grep mCurrentFocus');
   await wait(12000);
   let current = await focus();
@@ -89,6 +104,9 @@ try {
       'dumpsys gfxinfo com.ackmi.hinterlands_cloud | grep -i frames | head -3',
     ),
   );
+} catch (e) {
+  report(e.message);
+  throw e;
 } finally {
   await browser.close();
 }
