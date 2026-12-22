@@ -1,6 +1,6 @@
 # HinterLands Cloud — eksperymentalny port iOS
 
-To **projekt do kompilacji**, nie gotowa aplikacja. Nie ma jeszcze potwierdzonej kompilacji natywnej ani testu na iPhonie. Nie zmieniaj rozszerzenia ZIP na IPA. Projekt nie wysyła plików do App Store ani TestFlight.
+Wersja testowa 106 została skompilowana dla iPhoneOS ARM64 (SDK 26.5, RoboVM 2.3.27). Sprawdzono strukturę IPA, typ programu i zgodność wszystkich 106 plików zasobów z APK. Nie testowano uruchomienia na iPhonie. IPA wymaga podpisania. Projekt nie wysyła plików do App Store ani TestFlight.
 
 ## Paczka dla Maca
 
