@@ -1,11 +1,13 @@
 plugins { id 'java' }
 repositories { mavenCentral() }
 sourceSets.main.java {
-    srcDirs = ['src', '../../ios/src', '../../mod/backup']
-    include 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java', 'Recovery.java'
+    srcDirs = ['src', '../../ios/src']
+    include 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java'
 }
+compileJava.source(fileTree("../../mod/backup") { include "CloudMotion.java" })
 dependencies {
-    implementation files('../../ios/build/portable/game.jar')
+    implementation 'org.ow2.asm:asm:9.8'
+    compileOnly files('../../ios/build/portable/game.jar')
     implementation 'com.github.xpenatan.gdx-teavm:backend-web:1.7.1'
     implementation 'com.github.xpenatan.gdx-teavm:gdx-freetype-web:1.7.1'
     implementation 'com.badlogicgames.gdx:gdx:1.14.2'
@@ -16,7 +18,14 @@ dependencies {
 }
 tasks.register('compileWeb', JavaExec) {
     dependsOn classes
+    mainClass = 'port.Offline'
+    args '../../ios/build/portable/game.jar', 'build/offline.jar'
+    classpath = sourceSets.main.runtimeClasspath
+}
+tasks.register('translate', JavaExec) {
+    dependsOn compileWeb
     mainClass = 'port.CompileWeb'
     classpath = sourceSets.main.runtimeClasspath
+    classpath += files('build/offline.jar')
     maxHeapSize = '5g'
 }

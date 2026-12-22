@@ -33,13 +33,23 @@ jobs:
           curl -fsSL "https://codeload.github.com/Storyyeller/enjarify/zip/$ref" -o enjarify.zip
           unzip -q enjarify.zip
           echo "PYTHONPATH=$PWD/enjarify-$ref" >> "$GITHUB_ENV"
-      - run: python3 ios/prepare.py
+      - uses: actions/cache/restore@v5
+        id: portable
+        with:
+          path: ios/build/portable
+          key: portable-${{ hashFiles('mod/**', 'ios/prepare.py') }}
+      - if: steps.portable.outputs.cache-hit != 'true'
+        run: python3 ios/prepare.py
+      - if: steps.portable.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ios/build/portable
+          key: portable-${{ hashFiles('mod/**', 'ios/prepare.py') }}
       - name: Translate game bytecode
         shell: bash
         run: |
-          gradle -p browser/port compileWeb 2>&1 | tee compile.log || {
-            grep -iE 'error|fail|not found|could not|exception|^>|missing|not exist|cannot' compile.log | cut -c1-260 | sort -u | head -80 | sed 's/^/::error::/' || true
-            tail -45 compile.log | cut -c1-260 | sed 's/^/::notice::/'
+          gradle -p browser/port translate 2>&1 | tee compile.log || {
+            python3 browser/port/diagnostics.py
             exit 1
           }
           find browser/port/build/dist -name '*.js' | head
