@@ -1,0 +1,47 @@
+# Android 6+. Key material is generated and used inside AndroidKeyStore.
+.class public final @DeviceKey
+.super Ljava/lang/Object;
+
+.method public static get()Ljava/security/KeyPair;
+    .locals 7
+    const-string v0, "AndroidKeyStore"
+    const-string v1, "hinterlands-login-v2"
+    invoke-static {v0}, Ljava/security/KeyStore;->getInstance(@Str)Ljava/security/KeyStore;
+    move-result-object v2
+    const/4 v3, 0x0
+    invoke-virtual {v2, v3, v3}, Ljava/security/KeyStore;->load(Ljava/io/InputStream;[C)V
+    invoke-virtual {v2, v1}, Ljava/security/KeyStore;->containsAlias(@Str)Z
+    move-result v4
+    if-eqz v4, :create
+    invoke-virtual {v2, v1}, Ljava/security/KeyStore;->getCertificate(@Str)Ljava/security/cert/Certificate;
+    move-result-object v0
+    invoke-virtual {v0}, Ljava/security/cert/Certificate;->getPublicKey()Ljava/security/PublicKey;
+    move-result-object v0
+    invoke-virtual {v2, v1, v3}, Ljava/security/KeyStore;->getKey(@Str[C)Ljava/security/Key;
+    move-result-object v1
+    check-cast v1, Ljava/security/PrivateKey;
+    new-instance v2, Ljava/security/KeyPair;
+    invoke-direct {v2, v0, v1}, Ljava/security/KeyPair;-><init>(Ljava/security/PublicKey;Ljava/security/PrivateKey;)V
+    return-object v2
+  :create
+    const-string v2, "EC"
+    invoke-static {v2, v0}, Ljava/security/KeyPairGenerator;->getInstance(@Str@Str)Ljava/security/KeyPairGenerator;
+    move-result-object v0
+    new-instance v2, @Builder
+    const/16 v3, 0xc
+    invoke-direct {v2, v1, v3}, @Builder-><init>(@StrI)V
+    new-instance v4, Ljava/security/spec/ECGenParameterSpec;
+    const-string v5, "secp256r1"
+    invoke-direct {v4, v5}, Ljava/security/spec/ECGenParameterSpec;-><init>(@Str)V
+    invoke-virtual {v2, v4}, @Builder->setAlgorithmParameterSpec(Ljava/security/spec/AlgorithmParameterSpec;)@Builder
+    const-string v5, "SHA-256"
+    filled-new-array {v5}, [@Str
+    move-result-object v6
+    invoke-virtual {v2, v6}, @Builder->setDigests([@Str)@Builder
+    invoke-virtual {v2}, @Builder->build()Landroid/security/keystore/KeyGenParameterSpec;
+    move-result-object v2
+    invoke-virtual {v0, v2}, Ljava/security/KeyPairGenerator;->initialize(Ljava/security/spec/AlgorithmParameterSpec;)V
+    invoke-virtual {v0}, Ljava/security/KeyPairGenerator;->generateKeyPair()Ljava/security/KeyPair;
+    move-result-object v0
+    return-object v0
+.end method

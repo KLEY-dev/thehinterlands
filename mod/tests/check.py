@@ -1,0 +1,307 @@
+"""Exercise translated mod bytecode against in-memory preferences."""
+
+import sys
+import json
+import subprocess
+import jpype as j
+
+j.startJVM(classpath=[sys.argv[1]])
+C = j.JClass
+g = "com.ackmi.the_hinterlands."
+n = g + "networking2."
+b = "com.ackmi.basics.networking."
+w = g + "world.prebox2d."
+d = "com.badlogic.gdx."
+files = {}
+
+
+def prefs(key):
+    data = files.setdefault(str(key), {})
+
+    def put(k, v):
+        data[str(k)] = v
+        return proxy
+
+    proxy = j.JProxy(
+        d + "Preferences",
+        dict(
+            clear=data.clear,
+            getInteger=lambda k: j.JInt(data.get(str(k), 0)),
+            getString=lambda k: data.get(str(k), ""),
+            putString=put,
+            putInteger=put,
+            flush=lambda: None,
+        ),
+    )
+    return proxy
+
+
+C(d + "Gdx").app = j.JProxy(d + "Application", dict(getPreferences=prefs))
+T = C(n + "Teams")
+Q = C(w + "OwnedQuad")
+
+
+def world(name="world"):
+    s = C(n + "ServerGame")()
+    s.arr_players = C("java.util.ArrayList")()
+    s.server = C(b + "ServerMultiplayerBase")()
+    s.game_instance = C(g + "ingame.GameInstance")()
+    m = s.game_instance.world = C(w + "World_2015_07_26")()
+    m.name = name
+    m.seed = 3
+    m.biome_current = C(w + "Biome2016")()
+    m.biome_current.quads_owned_array = j.JArray(Q, 2)(
+        [[Q(1.0, 1.0, 1.0, 1.0, x, y) for y in range(2)] for x in range(3)]
+    )
+    return s
+
+
+def player(s, id, key):
+    c = C(n + "PlayerConnHinterLands")()
+    c.verified = True
+    c.player = C(g + "entities.PlayerNew")()
+    c.player.id_byte = id
+    c.player.device_hashkey = key
+    c.player.name = key
+    c.conn = C(b + "ServerMultiplayerBase$PlayerConnection")()
+    c.conn.id = id
+    s.arr_players.add(c)
+    p = C(n + "RegisterClassesForKryo$PlayerInitial")()
+    p.team = 6
+    T.restore(s, c, p)
+    assert p.team == int(c.player.team)
+    return c
+
+
+s = world()
+a = player(s, 1, "Alpha")
+u = player(s, 2, "Beta")
+v = player(s, 3, "Gamma")
+assert a.player.team == 0
+T.request(s, a, j.JByte(4))
+assert a.player.team == 4
+T.request(s, u, j.JByte(4))
+assert u.player.team == 0 and u.pendingColor == 4
+assert not T.command(s, v, "Hi")
+u.player.name = "Blue Fox"
+assert T.command(s, v, "/accept Blue Fox")
+assert u.player.team == 0
+assert T.command(s, a, "/accept 2")
+assert u.player.team == 0 and u.pendingColor == 4
+v.player.name = "blue fox"
+assert T.command(s, a, "/accept Blue Fox")
+assert u.player.team == 0 and u.pendingColor == 4
+v.player.name = "Gamma"
+assert T.command(s, a, "/deny Blue Fox")
+assert u.pendingColor == 0
+T.request(s, u, j.JByte(4))
+T.command(s, a, "/accept   blue FOX ")
+assert u.player.team == 4 and u.pendingColor == 0
+s = world()
+u = player(s, 8, "Beta")
+assert u.player.team == 4
+v = player(s, 1, "Gamma")
+T.request(s, v, j.JByte(4))
+assert v.player.team == 0 and v.pendingColor == 0
+a = player(s, 9, "Alpha")
+assert a.player.team == 4
+assert player(world("Other"), 1, "Alpha").player.team == 0
+print("team tests passed")
+
+
+def load(s):
+    o = s.networking_other = C(b + "NetworkingOther")()
+    o.kryo_lock = C("java.lang.Object")()
+    o.kryo = C("com.esotericsoftware.kryo.Kryo")()
+    s.LoadServerStuff()
+    return s.game_instance.world.biome_current.quads_owned_array[2][1]
+
+
+q = load(s)
+q.SetOwnerOnline(a.player)
+q.AddEditor("Beta")
+s.SaveServerStuff()
+s = world()
+q = load(s)
+assert (
+    q.owner_info == 2
+    and q.CheckIfCanEdit("Alpha")
+    and q.CheckIfCanEdit("Beta")
+    and not q.CheckIfCanEdit("Gamma")
+)
+assert not q.RemoveOwner(u.player)
+assert q.RemoveOwner(a.player)
+s.SaveServerStuff()
+assert load(world()).owner_info == 0
+print("claim tests passed")
+
+j.JObject(T.worldPrefs(s.game_instance.world), C(d + "Preferences")).clear()
+assert player(world(), 5, "Alpha").player.team == 0
+print("world cleanup passed")
+
+# Real JCA keys stand in for the Android-only non-exportable keystore handle.
+Auth = C(n + "Auth")
+Login = C(n + "Login")
+Msg = C(b + "NetworkingOther$Message")
+kg = C("java.security.KeyPairGenerator").getInstance("EC")
+kg.initialize(C("java.security.spec.ECGenParameterSpec")("secp256r1"))
+first = kg.generateKeyPair()
+second = kg.generateKeyPair()
+
+
+def session():
+    c = C(n + "PlayerConnHinterLands")()
+    c.conn = C(b + "ServerMultiplayerBase$PlayerConnection")()
+    c.conn.id = 3
+    assert not Auth.route(s, c, Msg(3, Login()))
+    assert len(c.challenge) == 32
+    return c
+
+
+def signed(c, key=first):
+    p = C(n + "RegisterClassesForKryo$PlayerInitial")()
+    p.name = "Blue Fox"
+    return Auth.sign(key, c.challenge, p)
+
+
+c = session()
+packet = signed(c)
+identity = str(packet.profile.device_hashkey)
+assert not Auth.route(s, c, Msg(3, "before login"))
+assert not Auth.route(s, c, Msg(3, packet.profile))
+msg = Msg(3, packet)
+assert Auth.route(s, c, msg) and c.verified
+assert msg.object.id == 3 and msg.object.device_hashkey == identity
+assert Auth.route(s, c, Msg(3, "after login"))
+assert not Auth.route(s, c, Msg(3, packet.profile))
+assert not Auth.route(s, c, Msg(3, packet))
+assert not Auth.route(s, session(), Msg(3, packet))
+c = session()
+packet = signed(c)
+assert Auth.verify(c, packet) and packet.profile.device_hashkey == identity
+c = session()
+packet = signed(c, second)
+packet.profile.device_hashkey = identity
+assert Auth.verify(c, packet) and packet.profile.device_hashkey != identity
+c = session()
+packet = signed(c)
+packet.publicKey = second.getPublic().getEncoded()
+assert not Auth.verify(c, packet) and not c.verified
+c = session()
+packet = signed(c)
+packet.profile.name = "Different Name"
+assert not Auth.verify(c, packet) and c.challenge is None
+c = session()
+packet = signed(c)
+c.issued -= 61000000000
+assert not Auth.verify(c, packet)
+print("login tests passed")
+
+# Exercise the envelope with the game's bundled Kryo before restoring a claim.
+Kryo = C("com.esotericsoftware.kryo.Kryo")
+Output = C("com.esotericsoftware.kryo.io.Output")
+Input = C("com.esotericsoftware.kryo.io.Input")
+
+
+def wire(packet):
+    k = Kryo()
+    k.register(Login.class_)
+    out = Output(1024, -1)
+    k.writeClassAndObject(out, packet)
+    return k.readClassAndObject(Input(out.toBytes()))
+
+
+def authenticated(key, name):
+    c = session()
+    p = C(n + "RegisterClassesForKryo$PlayerInitial")()
+    p.name = name
+    packet = wire(Auth.sign(key, c.challenge, p))
+    msg = Msg(3, packet)
+    assert Auth.route(s, c, msg)
+    result = C(g + "entities.PlayerNew")()
+    result.device_hashkey = msg.object.device_hashkey
+    result.name = msg.object.name
+    return result
+
+
+s = world("Signed login")
+q = load(s)
+q.SetOwnerOnline(authenticated(first, "Owner"))
+s.SaveServerStuff()
+s = world("Signed login")
+q = load(s)
+assert not q.RemoveOwner(authenticated(second, "Owner"))
+assert q.RemoveOwner(authenticated(first, "New display name"))
+print("signed claim recovery passed")
+
+codec = C(n + "CloudCodec")
+reader = codec.json()
+writer = codec.json()
+hello = codec.decode(reader, "Login", json.dumps({"nonce": list(range(-16, 16))}))
+profile = C(n + "RegisterClassesForKryo$PlayerInitial")()
+profile.name = "Cloud Fox"
+profile.colors_customization = j.JArray(j.JInt)([123] * 7)
+kind, body = str(codec.encode(writer, Auth.sign(first, hello.nonce, profile))).split(
+    "\n", 1
+)
+assert kind == "Login"
+packet = json.loads(body)
+assert (
+    len(packet["publicKey"]) == 91
+    and packet["profile"]["name"] == "Cloud Fox"
+    and len(packet["profile"]["colors_customization"]) == 7
+)
+assert "class" not in packet
+chunk = codec.decode(
+    reader,
+    "QuadWithRects",
+    json.dumps(
+        dict(
+            is_fg=True,
+            quad_min_x=8,
+            quad_min_y=7,
+            last_for_quad=True,
+            rectangles=[
+                dict(x=11264, y=11232, width=32, height=32, material_type=-126)
+            ],
+        )
+    ),
+)
+assert chunk.rectangles[0].material_type == -126
+claim = codec.decode(
+    reader,
+    "OwnedQuadNetwork",
+    json.dumps(
+        dict(
+            x_pos=8,
+            y_pos=7,
+            owner_info=2,
+            owner_name="Owner",
+            owner_device_hashkey="verified",
+            editors_device_hashkey=["editor"],
+            minutes_till_free=0,
+        )
+    ),
+)
+assert claim.editors_device_hashkey.get(0) == "editor"
+assert codec.decode(reader, "Unknown", "{}") is None
+print("cloud wire codec passed")
+result = subprocess.run(
+    ["node", "mod/tests/cloud-roundtrip.js"],
+    input=kind + "\n" + body,
+    text=True,
+    capture_output=True,
+    check=True,
+)
+packets = {}
+for msg in json.loads(result.stdout):
+    kind, body = msg.split("\n", 1)
+    if kind == "Ready":
+        continue
+    parsed = codec.decode(reader, kind, body)
+    assert parsed is not None, kind
+    packets[kind] = parsed
+assert packets["Finished"].type == -128
+assert packets["OwnedQuadNetwork"].owner_device_hashkey == profile.device_hashkey
+assert packets["QuadTreeDef"].width == 22528
+print("JVM to Worker login and world load passed")

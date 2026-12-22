@@ -1,0 +1,15 @@
+{
+  "name": "thehinterlands",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node --test worker/*.test.js"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260317.1",
+    "wrangler": "4.76.0"
+  }
+}
