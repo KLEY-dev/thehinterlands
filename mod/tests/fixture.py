@@ -324,7 +324,14 @@ stub(
 )
 stub(
     entity,
-    extra=".field public state:B\n.field public health:S\n.field public dir:B\n",
+    fields="stunned stunned_timer stunned_delay damaged_now",
+    methods="Stunned",
+    extra=""".field public state:B
+.field public health:S
+.field public dir:B
+.field public vel:Lcom/badlogic/gdx/math/Vector2;
+.field public collision_B:Ljava/lang/Boolean;
+""" + "".join(f".method public {button}Stop()V\n .locals 0\n return-void\n.end method\n" for button in ("Left", "Right", "Up")),
     parent=rect,
 )
 stub(packet + "EnemyUpdateTCP", "id_entity state health", "UpdateEntity")
@@ -336,13 +343,20 @@ ctor = (
 )
 end = ctor.index(f"iput v4, p0, L{enemy};->damage:I")
 init = ctor[ctor.rindex("const/16 v4,", 0, end) : ctor.index("\n", end)]
+# Reuse the velocity constant from ObjectPhysical20's static initializer.
+physics = source(g + "physics/ObjectPhysical20")
+end_vel = physics.index("->VEL_PLAYER_DAMAGED:F")
+velocity = physics[physics.rindex("const/high16 v0,", 0, end_vel):].splitlines()[0]
 stub(
     enemy,
-    "rect_attack hit_a_player damage attack_dist_x ANIM_ATTACKING",
-    "HitPlayer UpdateAttackBox",
-    extra=f""".method public initDamage()V
+    "rect_attack hit_a_player damage attack_dist_x ANIM_ATTACKING x_dam y_dam",
+    "HitPlayer UpdateAttackBox Damage",
+    extra=f""".field public static VEL_PLAYER_DAMAGED:F
+.method public initDamage()V
  .locals 5
  {init}
+ {velocity}
+ sput v0, L{enemy};->VEL_PLAYER_DAMAGED:F
  return-void
 .end method
 """,

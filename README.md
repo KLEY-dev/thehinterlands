@@ -44,6 +44,7 @@ Each **world + verified installation key + character name** has its own 100-slot
 ### Cloud gameplay and limits
 
 - Walk through either horizontal edge and keep moving. The opposite side streams before you arrive. Vertical movement does not wrap. Mine grass once to expose dirt without a drop; mine the dirt again to remove it and get one pickup.
+- The classic starting map includes two sandy shores with five cacti (tree type 6), streamed like other plants.
 - Mine foreground/background blocks, cut trees, harvest fruit and replant. Felling a tree releases one log per trunk tile and individual fruit from the crown. The Worker alternates left/right launches and varies their speeds so a whole harvest cannot get the same throw. Drops have a 1.25-second pickup delay. Craft logs into boards; eat tree or cactus fruit to get seeds. Exposed surface dirt can regrow grass. Walk up to dropped items to pick them up, or drop a stack for another player. Loose items expire after five minutes or when the last player leaves. Store valuables in a chest.
 - Basic chests have 40 slots. Open one on two devices, add and move stacks, close it, then reconnect and check the contents. A nonempty chest must be emptied before removal. Claims also protect trees, fixtures and chest access. Team membership alone does not grant access.
 - The Worker sends enemies, livestock, insects, trout and the three built-in NPCs. Sheep, cows, chickens and trout spawn at size 2 (100 HP). Try shearing, milking with a bottle, collecting eggs, and fighting bats and tars. Small/medium/large HP: bat or regular tar 20/100/200, mud tar 40/200/400, stone tar 60/300/600. Enemy size odds vary with depth, type with time and depth. It also handles equipment updates, private chat, projectiles, PvP messages, player status, doors, signs and bed spawns.
@@ -51,6 +52,7 @@ Each **world + verified installation key + character name** has its own 100-slot
 
 ### Player combat and interaction
 
+- Nonlethal hits launch enemies and livestock in the hit direction. The Worker uses 20 ms physics steps between network ticks (initial horizontal speed 42 grounded or 28 airborne, upward speed 7, in pixels per step). Enemy stun interrupts attacks for half a second; repeat hits refresh motion without extending that stun. Trout swim away instead.
 - Regular, mud (brown) and stone tars stop in reach and enter attack state 8. The APK tests overlap again when the `enemy_attacked` animation event fires, about 1.03 seconds into the swing. A hit starts at 20 damage before defenses. Moving away can avoid it. Bats have a separate client-side contact timer. These are not PvP attacks.
 
 - **None** is free-for-all (including two players with no color). **Neutral** cannot deal or receive PvP damage. Players on the same color cannot damage each other. Players on different colors can fight. Physical contact pushes are separate from attacks.

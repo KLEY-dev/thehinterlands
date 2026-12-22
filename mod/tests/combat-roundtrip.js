@@ -19,7 +19,7 @@ const peers = [1, 2].map((id) => {
           peers[1].dead) ||
         (tarTest &&
           id === 2 &&
-          msg.startsWith('EnemyUpdateTCP\n') &&
+          /^EnemyUpdate(TCP|UDP)\n/.test(msg) &&
           JSON.parse(msg.split('\n')[1]).id_entity === 42) ||
         /^(NetTextPM|Player(PVPDamage|Died|Stats|Pushed|TeamChange)|Projectile(Spawn|Remove))\n/.test(
           msg,
@@ -57,6 +57,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   for (const frame of frames) {
     const p = peers[id - 1];
     world.receive(p, frame);
+    if (frame.startsWith('MobDamage\n'))
+      world.tick(world.life.mobs.get(42).hit.stepAt + 20);
     if (frame.startsWith('Login\n') && p.bag)
       p.bag.exchange([], [[-32768 + 118, 1]]);
   }

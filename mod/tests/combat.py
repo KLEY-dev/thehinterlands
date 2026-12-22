@@ -181,6 +181,26 @@ def exercise(first, second, codec, assets):
         mob.rect_attack.height = mob.height * 1.5
         mob.initDamage()
         assert mob.damage == 20
+        # Compare an actual Android hit packet and the first Worker physics step
+        # with the original Enemy.Damage method, before resetting for the attack.
+        hit = C(n + "RegisterClassesForKryo$MobDamage")()
+        hit.type, hit.id, hit.damage, hit.dir = j.JByte(0), 42, 12, j.JByte(-1)
+        mob.vel = C("com.badlogic.gdx.math.Vector2")()
+        mob.collision_B = j.JBoolean(True)
+        mob.Damage(hit.damage, hit.dir, 9000, 578 * 32)
+        [(_, status, hurt), (_, motion, moved)] = exchange(2, hit)
+        assert (status, motion) == ("EnemyUpdateTCP", "EnemyUpdateUDP")
+        assert hurt.health == mob.health == 188 and hurt.state == mob.state == 13
+        assert moved.x == 9000 + mob.vel.x * 0.5
+        assert abs(moved.y - (578 * 32 + mob.vel.y - 0.55)) < 0.002
+        mob.stunned_delay = 0.5
+        assert mob.Stunned(0.5) and not mob.Stunned(0.02)
+        mob.collision_B = j.JBoolean(False)
+        mob.Damage(1, j.JByte(1), 0, 0)
+        assert mob.vel.x == 28 and mob.vel.y == 7
+        print("APK Enemy.Damage -> Worker hit state and knockback step passed")
+        [(_, _, packet)] = exchange(0)
+        packet.UpdateEntity(mob)
         mob.ANIM_ATTACKING = 1
         mob.selectAttack(0, 0, victim)
         assert mob.curr_anim == mob.ANIM_ATTACKING

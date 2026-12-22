@@ -645,6 +645,7 @@ test('host size, HP, depth, loot, animal products and fish damage', async (t) =>
     assert.equal(m.health, 100);
     Object.assign(p.profile, { x: m.x, y: m.y });
     send('MobDamage', { id: m.id, type: 1, damage: -1 });
+    assert.ok(!m.hit);
     assert.equal(
       [...world.life.drops.values()].at(-1).packet.item_type,
       tar + product,
@@ -656,6 +657,7 @@ test('host size, HP, depth, loot, animal products and fish damage', async (t) =>
   Object.assign(p.profile, { x: fish.x, y: fish.y });
   send('MobDamage', { id: fish.id_byte, type: 2, damage: 99 });
   assert.equal(fish.stateHealth, 1);
+  assert.equal(fish.state, 16);
   send('MobDamage', { id: fish.id_byte, type: 2, damage: 1 });
   assert.ok(!world.life.fish.has(fish.id_byte));
   const [enemy] = [...world.life.mobs.values()].filter(
@@ -1521,4 +1523,110 @@ test('natural diamonds only occur in deep stone; saved mining and building still
   const back = new Terrain(sql);
   assert.equal(back.get(418, 553, true), -116);
   assert.equal(back.get(418, 154, true), AIR);
+});
+
+test('classic shores stream all five vanilla cacti rooted in sand', async (t) => {
+  const { world, p, out } = await localGame(t);
+  for (const x of [281, 415]) {
+    Object.assign(p.profile, {
+      x: x * TILE,
+      y: world.terrain.surface(x) * TILE,
+    });
+    world.stream(p);
+  }
+  const plants = out
+    .filter((m) => m.startsWith('TreeNetwork\n'))
+    .map((m) => JSON.parse(m.split('\n')[1]))
+    .filter((m) => m.type === 6);
+  assert.deepEqual(
+    [...new Set(plants.map((m) => m.x_tile))].sort((a, b) => a - b),
+    [274, 281, 289, 415, 419],
+  );
+  for (const m of plants)
+    assert.equal(world.terrain.get(m.x_tile, m.y_tile - 1, true), -112);
+});
+
+test('MobDamage interrupts attacks, preserves the first stun deadline and relaunches in air', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const { life } = world;
+  const x = 3200,
+    y = 3200;
+  Object.assign(p.profile, { x, y });
+  life.populate = () => {};
+  life.solid = (_, py) => py < y;
+  life.mobs.clear();
+  const m = {
+    id: 42,
+    type: -32766,
+    group: 'Enemy',
+    size: 2,
+    state: 8,
+    x,
+    y,
+    dir: -1,
+    vy: 0,
+    health: 100,
+    hitAt: 0,
+  };
+  life.mobs.set(m.id, m);
+  let now = Date.now();
+  const start = now;
+  t.mock.method(Date, 'now', () => now);
+  const strike = (dir) =>
+    send('MobDamage', { id: 42, type: 0, damage: 10, dir, x: 0, y: 0 });
+  strike(1);
+  strike(-1);
+  assert.deepEqual([m.health, m.state, m.hit.vx, m.hit.vy], [90, 13, 42, 7]);
+  life.tick((now += 19));
+  assert.equal(m.x, x);
+  life.tick(++now);
+  assert.equal(m.x, x + 21);
+  assert.equal(m.y, y + 6.45);
+  assert.ok(
+    out.some(
+      (s) =>
+        s.startsWith('EnemyUpdateUDP\n') &&
+        JSON.parse(s.split('\n')[1]).x === x + 21,
+    ),
+  );
+  now = start + 480;
+  strike(-1);
+  assert.ok(m.x > x + 90);
+  assert.equal(m.hit.vx, -28);
+  const before = m.x;
+  life.tick((now += 20));
+  assert.equal(m.state, 13);
+  p.profile.x = x - 200;
+  life.tick((now += 100));
+  assert.equal(m.state, 0);
+  assert.ok(m.x < before - 60);
+  p.profile.x = m.x;
+  life.tick((now += 100));
+  assert.equal(m.state, 8);
+  life.tick((now = start + 1000));
+  assert.ok(!m.hit);
+  assert.equal(m.y, y);
+  p.profile.x = m.x;
+  life.tick((now += 100));
+  assert.equal(m.state, 8);
+});
+
+test('knockback resolves the whole hitbox against walls and ceilings and wraps at the seam', async (t) => {
+  const {
+    world: { life },
+  } = await localGame(t);
+  const m = { type: -128, group: 'LiveStock', size: 2, x: 320, y: 320, vy: 0 };
+  life.solid = (x, y) =>
+    y < 320 || y >= 416 || (x >= 416 && y >= 352 && y < 384);
+  life.knockBack(m, 1, 0);
+  assert.equal(m.state, 16);
+  life.stepHit(m, 200);
+  assert.equal(m.x, 416 - 70.4);
+  assert.ok(m.y <= 416 - 70.4);
+  life.stepHit(m, 600);
+  assert.equal(m.y, 320);
+  m.x = 5;
+  life.knockBack(m, -1, 600);
+  life.stepHit(m, 620);
+  assert.equal(m.x, PIXELS - 16);
 });

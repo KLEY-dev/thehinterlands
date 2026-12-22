@@ -60,6 +60,14 @@ export function enemyType(
 // enemy_attacked event arms Enemy.HitPlayer on the phone. Do not also send
 // PvP damage: the APK tests overlap again at impact and applies its own armor.
 const ATTACK = 8;
+const STUNNED = 13,
+  HIT = 16;
+const STEP_MS = 20;
+function hitDirection(m, player, dir) {
+  // MobDamage.dir is the swing/projectile direction, never an impulse size.
+  if (dir === 1 || dir === -1) return dir;
+  return deltaX(m.x, player.x) < 0 ? -1 : 1;
+}
 const scatterSpeeds = [4, 8, 12, 20];
 function tarInReach(m, player) {
   // Enemy.SetDefaults, EnemyTar.SetDefaults and Enemy.UpdateAttackBox.
@@ -186,12 +194,13 @@ export class Life {
   }
   join(p) {
     for (const b of this.bugs.values()) p.send('BugSpawned', b);
-    for (const { stateHealth, ...fish } of this.fish.values()) {
-      p.send('TroutSpawned', fish);
+    for (const fish of this.fish.values()) {
+      const { x, y, id_byte, size, state } = fish;
+      p.send('TroutSpawned', { x, y, id_byte, size, state });
       p.send('TroutUpdateTCP', {
         id_entity: fish.id_byte,
         state: fish.state,
-        health: stateHealth,
+        health: fish.stateHealth,
       });
     }
     for (const { packet, scattered, vx } of this.drops.values())
@@ -364,7 +373,75 @@ export class Life {
       m.group === STOCK ? { id_byte: m.id } : { enemy_id: m.id },
     );
   }
-  damage(p, { type, id, damage }) {
+  // Enemy.Damage and LiveStock.Damage: VEL_PLAYER_DAMAGED is 7 pixels
+  // per physics step. Ignore client x/y; collision and origin belong to us.
+  knockBack(m, dir, now) {
+    const size = m.size * TILE * 1.1;
+    const width = m.type === BAT ? size / 2 : size;
+    const height = m.group === ENEMY && m.type !== BAT ? size * 0.8 : size;
+    const grounded = !m.vy && this.blocked(m.y - 1, m.x, width, true);
+    // EntityNew.Stunned doesn't restart its timer for a second hit.
+    const stunUntil = m.hit?.stunUntil >= now ? m.hit.stunUntil : now + 500;
+    m.hit = {
+      width,
+      height,
+      grounded,
+      vx: 7 * (grounded ? 6 : 4) * dir,
+      vy: 7,
+      stepAt: now,
+      stunUntil,
+      motionUntil: now + 500,
+    };
+    m.state = m.group === ENEMY ? STUNNED : HIT;
+    if (m.group === STOCK) m.dir = dir;
+  }
+  // Probe every tile along the leading edge, including the middle of large
+  // mobs. The far edge is exclusive so a floor doesn't act as a wall.
+  blocked(edge, start, length, vertical) {
+    for (let i = tile(start); i < Math.ceil((start + length) / TILE); i++) {
+      if (vertical ? this.solid(i * TILE, edge) : this.solid(edge, i * TILE))
+        return true;
+    }
+    return false;
+  }
+  stepHit(m, now) {
+    const h = m.hit;
+    // PhysicalRectangle20.UpdatePhysicsNoLag: process input/friction, apply
+    // gravity, resolve Y, then X. Stop exactly at the first tile boundary.
+    while (h.stepAt + STEP_MS <= Math.min(now, h.motionUntil)) {
+      h.stepAt += STEP_MS;
+      if (m.group === STOCK) m.state = 1;
+      h.vx *= h.grounded ? 0.5 : 0.8;
+      if (Math.abs(h.vx) < 1) h.vx = 0;
+      h.vy = Math.max(-10, h.vy - 0.55);
+      const top = h.vy > 0;
+      const edge = m.y + h.vy + (top ? h.height : 0);
+      h.grounded = false;
+      if (this.blocked(edge, m.x, h.width, true)) {
+        h.grounded = !top;
+        const boundary = top
+          ? tile(edge) * TILE - h.height
+          : (tile(edge) + 1) * TILE;
+        // A pre-existing overlap (e.g. a newly placed block) must not warp a mob.
+        m.y = top ? Math.max(m.y, boundary) : Math.min(m.y, boundary);
+        h.vy = 0;
+      } else m.y += h.vy;
+      const right = h.vx > 0;
+      const side = m.x + h.vx + (right ? h.width : 0);
+      if (h.vx && this.blocked(side, m.y, h.height, false)) {
+        const boundary = right
+          ? tile(side) * TILE - h.width
+          : (tile(side) + 1) * TILE;
+        m.x = wrap(right ? Math.max(m.x, boundary) : Math.min(m.x, boundary));
+        h.vx = 0;
+      } else m.x = wrap(m.x + h.vx);
+    }
+    m.vy = (h.vy * 1000) / STEP_MS;
+    // A late re-hit refreshes the impulse, not the stun clock.
+    if (now > h.stunUntil && m.group === ENEMY) m.state = 0;
+    if (now > h.motionUntil) m.hit = null;
+  }
+  damage(p, { type, id, damage, dir }) {
     const m = this.mobs.get(id),
       now = Date.now();
     if (
@@ -384,8 +461,11 @@ export class Life {
     } else if (damage > 0 && damage <= 32767)
       m.health = Math.max(0, m.health - damage);
     else return;
+    if (m.hit && damage > 0) this.stepHit(m, now);
     m.hitAt = now + 200;
     if (!m.health) m.state = 3;
+    else if (damage > 0)
+      this.knockBack(m, hitDirection(m, p.profile, dir), now);
     this.world.broadcast(m.group + 'UpdateTCP', this.stats(m));
     if (!m.health) {
       this.removeMob(m);
@@ -434,9 +514,19 @@ export class Life {
       )
         return;
       const health = Math.max(0, fish.stateHealth - d.damage);
+      // Trout.Damage uses a short upward swim, not the land impulse.
+      if (health) {
+        fish.state = HIT;
+        fish.hitDir = hitDirection(fish, p.profile, d.dir);
+        fish.hitUntil = Date.now() + 1000;
+        if (
+          this.world.terrain.get(tile(fish.x), tile(fish.y + 1), true) === WATER
+        )
+          fish.y++;
+      }
       this.world.broadcast('TroutUpdateTCP', {
         id_entity: d.id,
-        state: health ? 1 : 3,
+        state: health ? fish.state : 3,
         health,
       });
       if (health) fish.stateHealth = health;
@@ -507,6 +597,45 @@ export class Life {
       body.y = y;
     }
   }
+  moveMob(m, alive, target, dt, now) {
+    const ox = m.x;
+    const tar = m.group === ENEMY && m.type !== BAT;
+    const attacking = tar && alive.some((p) => tarInReach(m, p));
+    const chase = m.group === ENEMY && target && distance(target, m) < 650;
+    const dx = chase
+      ? deltaX(target.x, m.x)
+      : Math.sin(now / 3000 + m.id * 5) * 80;
+    const speed = attacking ? 0 : chase ? (tar ? 100 : 88) : 32;
+    if (Math.abs(dx) > 5) m.dir = dx > 0 ? 1 : -1;
+    const x = wrap(m.x + clamp(dx, -speed * dt, speed * dt));
+    if (m.type === BAT && target) {
+      const y =
+        m.y +
+        clamp(
+          target.y + 30 + Math.sin(now / 500) * 36 - m.y,
+          -speed * dt,
+          speed * dt,
+        );
+      if (!this.solid(x, y)) {
+        m.x = x;
+        m.y = y;
+      }
+    } else if (m.type !== BAT) {
+      if (
+        !attacking &&
+        m.vy === 0 &&
+        this.solid(m.x + 8, m.y - 1) &&
+        (this.solid(x + 8, m.y) || (chase && target.y > m.y + TILE))
+      )
+        m.vy = 310;
+      if (!this.solid(x + 8, m.y)) m.x = x;
+      this.fall(m, m, dt);
+    }
+    // State 0 explicitly switches back to idle. Movement codes 1/2 don't
+    // stop a looping tar attack. Bats use their own client contact timer.
+    if (tar) m.state = alive.some((p) => tarInReach(m, p)) ? ATTACK : 0;
+    else m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
+  }
   tick(now) {
     const players = this.world.online;
     if (!players.length) return;
@@ -524,7 +653,26 @@ export class Life {
         this.world.broadcast('TroutRemoved', { id_byte: id });
         continue;
       }
-      const dir = Math.cos(now / 3000 + id) > 0 ? 1 : -1;
+      if (fish.state === HIT && now >= fish.hitUntil) {
+        fish.state = 1;
+        this.world.broadcast('TroutUpdateTCP', {
+          id_entity: id,
+          state: fish.state,
+          health: fish.stateHealth,
+        });
+      }
+      if (
+        fish.state === HIT &&
+        this.world.terrain.get(tile(fish.x), tile(fish.y + dt * 30), true) ===
+          WATER
+      )
+        fish.y += dt * 30;
+      const dir =
+        fish.state === HIT
+          ? fish.hitDir
+          : Math.cos(now / 3000 + id) > 0
+            ? 1
+            : -1;
       const x = wrap(fish.x + dir * 30 * dt);
       if (this.world.terrain.get(tile(x), tile(fish.y), true) === WATER)
         fish.x = x;
@@ -573,42 +721,17 @@ export class Life {
       const prev = m.state,
         ox = m.x,
         oy = m.y;
-      const tar = m.group === ENEMY && m.type !== BAT;
-      const attacking = tar && alive.some((p) => tarInReach(m, p));
-      const chase = m.group === ENEMY && target && distance(target, m) < 650;
-      const dx = chase
-        ? deltaX(target.x, m.x)
-        : Math.sin(now / 3000 + m.id * 5) * 80;
-      const speed = attacking ? 0 : chase ? (tar ? 100 : 88) : 32;
-      if (Math.abs(dx) > 5) m.dir = dx > 0 ? 1 : -1;
-      const x = wrap(m.x + clamp(dx, -speed * dt, speed * dt));
-      if (m.type === BAT && target) {
-        const y =
-          m.y +
-          clamp(
-            target.y + 30 + Math.sin(now / 500) * 36 - m.y,
-            -speed * dt,
-            speed * dt,
-          );
-        if (!this.solid(x, y)) {
-          m.x = x;
-          m.y = y;
-        }
-      } else if (m.type !== BAT) {
+      if (m.hit) {
+        this.stepHit(m, now);
+        // A tar can attack again even if a second launch is still in flight.
         if (
-          !attacking &&
-          m.vy === 0 &&
-          this.solid(m.x + 8, m.y - 1) &&
-          (this.solid(x + 8, m.y) || (chase && target.y > m.y + TILE))
+          m.group === ENEMY &&
+          m.type !== BAT &&
+          m.state !== STUNNED &&
+          alive.some((p) => tarInReach(m, p))
         )
-          m.vy = 310;
-        if (!this.solid(x + 8, m.y)) m.x = x;
-        this.fall(m, m, dt);
-      }
-      // State 0 explicitly switches back to idle. Movement codes 1/2 don't
-      // stop a looping tar attack. Bats use their own client contact timer.
-      if (tar) m.state = alive.some((p) => tarInReach(m, p)) ? ATTACK : 0;
-      else m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
+          m.state = ATTACK;
+      } else this.moveMob(m, alive, target, dt, now);
       const regrow = m.sheared && now - m.sheared >= 30000;
       if (regrow) m.sheared = 0;
       if (prev !== m.state || regrow)
