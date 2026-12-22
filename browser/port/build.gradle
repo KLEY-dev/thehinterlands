@@ -2,18 +2,18 @@ plugins { id 'java' }
 repositories { mavenCentral() }
 sourceSets.main.java {
     srcDirs = ['src', '../../ios/src']
-    include 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java'
+    include 'ApiAdapter.java', 'BrowserApi.java', 'GameReflection.java', 'Lifecycle.java', 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java'
 }
 compileJava.source(fileTree("../../mod/backup") { include "CloudMotion.java" })
 dependencies {
-    implementation 'org.ow2.asm:asm:9.8'
+    implementation 'org.ow2.asm:asm-commons:9.8'
     compileOnly files('../../ios/build/portable/game.jar')
     implementation 'com.github.xpenatan.gdx-teavm:backend-web:1.7.1'
     implementation 'com.github.xpenatan.gdx-teavm:gdx-freetype-web:1.7.1'
     implementation 'com.badlogicgames.gdx:gdx:1.14.2'
     implementation 'com.badlogicgames.gdx:gdx-freetype:1.14.2'
     implementation 'com.badlogicgames.gdx:gdx-box2d:1.14.2'
-    implementation 'org.json:json:20240303'
+    implementation 'org.bouncycastle:bcprov-jdk15on:1.70'
     implementation 'com.squareup.okhttp3:okhttp:3.12.13'
 }
 tasks.register('compileWeb', JavaExec) {

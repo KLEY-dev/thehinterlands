@@ -9,6 +9,7 @@ import static org.objectweb.asm.Opcodes.*;
  * Never report a successful connection or synthesize a login. */
 public final class Offline {
     static boolean unavailable(String owner, String name) {
+        if (owner.startsWith("com/esotericsoftware/reflectasm/")) return name.equals("get");
         if (owner.endsWith("/networking2/Cloud")) return name.equals("open");
         if (owner.endsWith("/networking2/Auth")) return !name.equals("<clinit>");
         if (owner.equals("com/esotericsoftware/kryonet/Client") || owner.equals("com/esotericsoftware/kryonet/Server"))
@@ -19,7 +20,7 @@ public final class Offline {
     static byte[] adapt(byte[] original) {
         ClassReader reader = new ClassReader(original);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-        reader.accept(new ClassVisitor(ASM9,writer) {
+        reader.accept(new ClassVisitor(ASM9,new ApiAdapter(writer)) {
             @Override public MethodVisitor visitMethod(int flags, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(flags,name,desc,signature,exceptions);
                 if (!unavailable(reader.getClassName(),name)) return method;

@@ -7,3 +7,6 @@ if not errors:
     errors = [line for line in log.splitlines() if re.search('error:|exception|could not|failed|Caused by',line,re.I)]
 for i in range(0,min(180,len(errors)),20):
     print('::error::'+ ' | '.join(errors[i:i+20])[:3800].replace('%','%25'))
+for block in log.split('----'):
+    if 'Text: ' in block and ('getChannel' in block or 'getUnsafeBufferAddress' in block or 'getUsableSpace' in block):
+        print('::notice::'+ ' '.join(block.split())[:650])
