@@ -25,7 +25,7 @@ public final class Offline {
         reader.accept(new ClassVisitor(ASM9,new ApiAdapter(writer)) {
             @Override public MethodVisitor visitMethod(int flags, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(flags,name,desc,signature,exceptions);
-                if (reader.getClassName().endsWith("/tools/LocalizationProcessor") && name.equals("readFile")) {
+                if (reader.getClassName().contains("/Localization") && name.equals("readFile") && desc.equals("(Ljava/lang/String;)Ljava/lang/String;")) {
                     method.visitCode();
                     method.visitVarInsn(ALOAD,1);
                     method.visitMethodInsn(INVOKESTATIC,"port/BrowserApi","readFile",desc,false);
