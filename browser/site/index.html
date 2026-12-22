@@ -29,8 +29,9 @@
             >Launch emulator
           </button>
           <p>Android in WebAssembly · Offline play</p>
+          <label><input type="checkbox" id="single-core" /> Single-core compatibility mode</label>
           <div class="needs">
-            <span>Desktop Chrome or Edge</span><span>8 GB RAM</span>
+            <span>Chrome / Edge recommended</span><span>8 GB RAM</span>
           </div>
           <small>~0.9 GB first download · Avoid private tabs</small>
         </div>
@@ -51,7 +52,12 @@
         Android. Use the mouse to tap and drag.
       </p>
       <p>
-        Use a normal desktop Chrome or Edge window with WebGL 2 enabled and
+        If Android stops unexpectedly, close its tab and relaunch with
+        <strong>Single-core compatibility mode</strong>. This avoids parallel
+        CPU workers but may run slower. It’s on by default in Firefox.
+      </p>
+      <p>
+        Use a normal desktop browser window with WebGL 2 enabled and
         several GB of free disk space. The first start can take several minutes.
         Mobile browsers are not supported.
       </p>

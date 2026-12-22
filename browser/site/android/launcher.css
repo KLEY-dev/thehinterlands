@@ -140,6 +140,13 @@ img {
 p {
   margin: 22px 0 18px;
 }
+.launch label {
+  display: block;
+  cursor: pointer;
+  margin: -8px 0 14px;
+  font-size: 15px;
+  accent-color: #ffbd51;
+}
 .needs {
   border-top: 1px solid #fff2;
   justify-content: center;
