@@ -4,7 +4,7 @@ on:
     branches: ['arena/f5da637d-thehinterlands']
     paths: ['browser/port/**', '.github/workflows/port.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   web:
     runs-on: ubuntu-24.04
@@ -67,3 +67,12 @@ jobs:
           path: |
             browser/port/build/dist
             menu.png
+      - name: Collect browser runtime for local compatibility checks
+        if: always() && hashFiles('browser/port/build/dist/webapp/game.js') != ''
+        run: |
+          python3 browser/port/runtime.py pack
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/port/runtime.zip
+          git commit -m 'Collect generated TeaVM runtime without duplicate Android assets'
+          git push origin arena/f5da637d-thehinterlands

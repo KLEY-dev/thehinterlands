@@ -25,6 +25,16 @@ public final class Offline {
         reader.accept(new ClassVisitor(ASM9,new ApiAdapter(writer)) {
             @Override public MethodVisitor visitMethod(int flags, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(flags,name,desc,signature,exceptions);
+                // Android ships with the blocking main-menu shortcut. Use the
+                // game's own incremental loader instead, not Thread.sleep on RAF.
+                if (reader.getClassName().equals("com/ackmi/basics/common/Game") && name.equals("<clinit>")) {
+                    return new MethodVisitor(ASM9,method) {
+                        @Override public void visitFieldInsn(int op, String owner, String field, String type) {
+                            if (op == GETSTATIC && field.equals("TESTING_MAIN_MENU")) field = "TESTING_NOT";
+                            super.visitFieldInsn(op, owner, field, type);
+                        }
+                    };
+                }
                 if (reader.getClassName().contains("/Localization") && name.equals("readFile") && desc.equals("(Ljava/lang/String;)Ljava/lang/String;")) {
                     method.visitCode();
                     method.visitVarInsn(ALOAD,1);
