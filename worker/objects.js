@@ -154,7 +154,10 @@ export class ObjectsInWorld {
         for (const other of w.online)
           if (other.bed === id) {
             other.bed = null;
-            if (other.respawn) other.respawn = w.spawn;
+            if (other.respawn) {
+              other.respawn = w.spawn;
+              w.save(other);
+            }
             other.send('PlayerPosInitial', w.spawn);
           }
       }

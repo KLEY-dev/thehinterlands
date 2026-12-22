@@ -77,7 +77,7 @@ def launcher(data):
     put(12, 3336 + 4 + len(extra))
     put(16, 66)
     put(28, 292)
-    put(3460 + 36 + 16, 104)  # versionCode
+    put(3460 + 36 + 16, 105)  # versionCode
     main = bytearray(xml[5072:5208] + xml[5428:5452])
     struct.pack_into("<I", main, 36 + 2 * 20 + 16, 0)  # exported=false
     put(5072 + 36 + 20 + 8, 65)  # raw string and typed value must agree

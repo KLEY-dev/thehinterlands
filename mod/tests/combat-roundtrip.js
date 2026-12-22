@@ -13,6 +13,10 @@ const peers = [1, 2].map((id) => {
   const p = world.connect({
     send: (msg) => {
       if (
+        (!tarTest &&
+          id === 2 &&
+          /^(Bag|PlayerPosInitial)\n/.test(msg) &&
+          peers[1].dead) ||
         (tarTest &&
           id === 2 &&
           msg.startsWith('EnemyUpdateTCP\n') &&

@@ -6,7 +6,7 @@ import zipfile
 import jpype as j
 
 
-def exercise(first, second, codec):
+def exercise(first, second, codec, assets):
     g = "com.ackmi.the_hinterlands."
     n = g + "networking2."
     C = j.JClass
@@ -142,13 +142,26 @@ def exercise(first, second, codec):
             and victim.deaths == 1
             and remote.kills == 1
         )
-        [(to, kind, stats), (to2, kind2, death)] = flush(b)
+        [
+            (to, kind, stats),
+            (to2, kind2, death),
+            (to3, kind3, spawn),
+            (to4, kind4, bag),
+        ] = flush(b)
+        assert (to3, kind3, to4, kind4) == (2, "PlayerPosInitial", 2, "Bag")
+        victim.eam = assets
+        victim.items = C(g + "tools.InventoryItems")()
+        victim.bagServer = C(n + "Cloud")()
+        victim.applyBag(bag)
+        assert list(victim.items.item_nums)[:4] == [-32744, -32743, -32742, -32768]
+        assert victim.item_held.id == -32744 and victim.chest_equipped.id == -32768
+        victim.SetSpawn(spawn.x, spawn.y)
         assert (to, kind, stats.health) == (1, "PlayerStats", 0)
         assert (to2, kind2, death.id_damager) == (1, "PlayerDied", 1)
         a.IN_PlayerDied(death)
         assert a.my_char.kills == 1 and a.game_instance.FindPlayerByID(2).deaths == 1
         victim.SetAlive()
-        victim.SendOutStatChange()
+        assert (victim.x, victim.y) == (spawn.x, spawn.y) and spawn.x > 0
         [(to, kind, m)] = flush(b)
         assert (to, kind, m.health) == (1, "PlayerStats", 100)
         strike(50)

@@ -94,6 +94,8 @@ for x in [
     n + "Teams",
     n + "Auth",
     n + "Login",
+    n + "Join",
+    n + "Look",
     b + "NetworkingOther$Message",
     n + "RegisterClassesForKryo$NetText2",
     n + "RegisterClassesForKryo$PlayerTeamChange",
@@ -265,6 +267,8 @@ methods = (
     routine(player, "Damage(IB)V")
     + routine(player, "DamageByPlayer(")
     + routine(player, "SetAlive()V")
+    + routine(player, "SetSpawn(FF)V")
+    + routine(player, "TeleportToSpawn()V")
     + stats
     + routine(player, "bagRequest(")
     + routine(player, "bagChanges(")
@@ -272,6 +276,7 @@ methods = (
     + routine(player, "applyBag(")
 )
 fields = set(re.findall(r"L" + player + r";->(\w+:[^\s]+)", methods))
+fields.difference_update(["x:F", "y:F"])  # inherited from Rectangle2
 fields.update(["blocked:Z", "kills:S", "deaths:S", "id_byte:B"])
 extra = "".join(
     ".field public "

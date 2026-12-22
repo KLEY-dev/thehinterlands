@@ -103,10 +103,10 @@ export class Life {
   }
   // ServerGame.SpawnCollectible uses Collectable.vel_initials for trees and
   // removed furniture, but not for ordinary mined tiles or player-thrown stacks.
-  scatter(x, y, type) {
+  scatter(x, y, type, count = 1) {
     const speed =
       scatterSpeeds[Math.floor(Math.random() * scatterSpeeds.length)];
-    this.drop(x, y, type, 1, Math.random() < 0.5 ? -speed : speed, true);
+    this.drop(x, y, type, count, Math.random() < 0.5 ? -speed : speed, true);
   }
   drop(x, y, item_type, count = 1, velocity = 0, scattered = false) {
     if (!validItem(item_type) || !stackSize(count)) return;

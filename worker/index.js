@@ -41,6 +41,8 @@ export class HinterlandsWorld extends DurableObject {
         {
           game: 'The HinterLands',
           protocol: 'cloud-4',
+          inventory: 'world-account-character',
+          deathDrops: true,
           world: legacy ? 'legacy' : 'classic',
           online: this.world.online.length,
           capacity: 8,

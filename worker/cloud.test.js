@@ -111,6 +111,8 @@ test('workerd: two signed clients, world sync, authority, replay and reconnect',
   const info = await health.json();
   assert.equal(info.online, 0);
   assert.equal(info.protocol, 'cloud-4');
+  assert.equal(info.inventory, 'world-account-character');
+  assert.equal(info.deathDrops, true);
   assert.equal(
     (await mf.dispatchFetch(endpoint, { headers: { Upgrade: 'websocket' } }))
       .status,
@@ -969,6 +971,7 @@ test('a dropped stack transfers once to another live player, not the dead player
     vel_init: 0,
   });
   assert.equal(world.life.drops.size, 1);
+  const [thrown] = world.life.drops.keys();
   send('PlayerDied', { cause_of_death: -128, id_damager: recipient.id });
   assert.ok(p.dead);
   const now = Date.now();
@@ -982,7 +985,11 @@ test('a dropped stack transfers once to another live player, not the dead player
     assert.equal(JSON.parse(pickups[0].split('\n')[1]).player_id, recipient.id);
     assert.ok(!messages.some((m) => m.startsWith('InventoryAdd\n')));
   }
+  // The original throw is gone. Death stacks have their own pickup delay.
+  assert.ok(!world.life.drops.has(thrown));
+  world.tick(now + 1500);
   assert.equal(world.life.drops.size, 0);
+  assert.equal(recipient.bag.state.slots.find(([id]) => id === item(3))[1], 20);
 });
 
 test('a cross-claim chest rechecks all four tiles after editor access changes', async (t) => {
@@ -1363,4 +1370,121 @@ test('restored login retains SQLite bag and claim, requires device grant and fre
   );
   chain[183] ^= 1;
   assert.throws(() => connect(recover));
+});
+
+test('death spills the authoritative stacks once, clears equipped aliases and saves spawn even on disconnect', async (t) => {
+  const { reload } = await localGame(t);
+  const key = pair();
+  function join() {
+    const w = reload(),
+      out = [];
+    const p = w.connect({ send: (m) => out.push(m) });
+    const send = (kind, data) => w.receive(p, frame(kind, data));
+    send('Login', {});
+    send('Login', response(key, 'Traveler', p.nonce));
+    const packets = (kind) =>
+      out
+        .filter((m) => m.startsWith(kind + '\n'))
+        .map((m) => JSON.parse(m.split('\n')[1]));
+    return { w, p, send, packets };
+  }
+  const start = join();
+  const away = { x: 64, y: 17000 };
+  Object.assign(start.p.profile, away);
+  start.w.leave(start.p);
+  const { w, p, send, packets } = join();
+  assert.deepEqual(packets('PlayerPosInitial'), [away, spawn]);
+  assert.ok(
+    p.bag.exchange(
+      [],
+      [
+        [item(7), 83],
+        [item(136), 1],
+        [item(24), 2],
+        [item(160), 12],
+      ],
+    ),
+  );
+  send('BagAction', { op: 'equip', a: 0, b: item(136) });
+  send('BagAction', { op: 'equip', a: 27, b: item(136) });
+  assert.equal(p.profile.head_equipped, item(136));
+  const death = { cause_of_death: -128, x: 300, y: 500, items: [item(99)] };
+  send('PlayerDied', death);
+  send('PlayerDied', death);
+  const drops = packets('CollectableSpawn');
+  assert.deepEqual(
+    drops.map((d) => [d.item_type - item(0), d.count]),
+    [
+      [24, 2],
+      [27, 1],
+      [22, 4],
+      [139, 1],
+      [140, 1],
+      [141, 1],
+      [7, 83],
+      [136, 1],
+    ],
+  );
+  assert.ok(
+    drops.every((d) => d.x === away.x && d.y === away.y && d.vel_init !== 0),
+  );
+  assert.equal(p.profile.head_equipped, item(0));
+  const after = packets('Bag').at(-1);
+  assert.equal(after.money, 12);
+  assert.deepEqual(
+    after.nums.filter((n) => n !== item(0)),
+    [24, 25, 26].map(item),
+  );
+  assert.equal(after.gear[27], item(24));
+  assert.deepEqual(packets('PlayerPosInitial').at(-1), spawn);
+  send('CollectableSpawn', {
+    ...away,
+    item_type: item(24),
+    count: 1,
+    vel_init: 0,
+  });
+  send('BagAction', { op: 'equip', a: 27, b: item(25) });
+  assert.deepEqual(packets('Bag').at(-1), after);
+  assert.equal(w.life.drops.size, drops.length);
+  w.leave(p);
+  const back = join();
+  assert.deepEqual(back.packets('PlayerPosInitial'), [spawn]);
+  assert.deepEqual(back.packets('Bag')[0], after);
+});
+
+test('old bags regain missing wooden tools once without overwriting better tools or generating sale income', async (t) => {
+  const { reload } = await localGame(t);
+  const key = pair();
+  function login() {
+    const w = reload(),
+      p = w.connect({ send() {} });
+    w.receive(p, frame('Login', {}));
+    w.receive(p, frame('Login', response(key, 'Old save', p.nonce)));
+    return { w, p };
+  }
+  const before = login(),
+    old = before.p.bag.state;
+  old.slots = [
+    [item(28), 1],
+    [item(25), 1],
+  ];
+  old.gear.fill(item(0));
+  old.gear[15] = old.gear[27] = item(28);
+  before.p.bag.save();
+  const { w, p } = login();
+  const saved = structuredClone(p.bag.state);
+  assert.deepEqual(
+    saved.slots,
+    [28, 25, 24, 26].map((n) => [item(n), 1]),
+  );
+  assert.equal(saved.gear[15], item(28));
+  assert.equal(saved.gear[17], item(26));
+  Object.assign(p.profile, w.life.villagers()[0]);
+  assert.equal(p.bag.command({ op: 'sell', a: item(24), b: 1 }), false);
+  assert.deepEqual(login().p.bag.state, saved);
+  w.receive(p, frame('PlayerDied', { cause_of_death: -126 }));
+  w.receive(p, frame('PlayerStats', { health: 100, hunger: 100, breath: 100 }));
+  assert.equal(p.dead, false);
+  assert.deepEqual({ x: p.profile.x, y: p.profile.y }, spawn);
+  assert.deepEqual(p.bag.state.gear.slice(15, 18), [24, 25, 26].map(item));
 });

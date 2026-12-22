@@ -257,7 +257,19 @@ assert (
     and len(packet["profile"]["colors_customization"]) == 7
 )
 assert "class" not in packet
-assert packet["profile"]["head_equipped"] == -32768
+assert set(packet["profile"]) == {
+    "name",
+    "colors_customization",
+    "hair_sel",
+    "chest_sel",
+    "kills",
+    "deaths",
+    "mins_played",
+}
+assert set(packet) == {"profile", "publicKey", "proof"}
+assert (
+    profile.head_equipped == -32768 + 161
+)  # Serialization leaves the offline profile alone.
 chunk = codec.decode(
     reader,
     "QuadWithRects",
@@ -375,4 +387,4 @@ print("outbound action fields passed")
 # Two copies of the original combat routines, with independent local players.
 from combat import exercise
 
-exercise(first, second, codec)
+exercise(first, second, codec, miner.eam)

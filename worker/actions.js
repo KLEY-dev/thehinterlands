@@ -31,7 +31,14 @@ export function action(world, p, kind, d) {
       if (signed(breath) && signed(hunger) && signed(health, 32768)) {
         // Damage() sends stats before clamping a lethal hit to zero.
         p.stats = { id, breath, health: Math.max(0, health), hunger };
-        if (health > 0) p.dead = false;
+        if (health > 0 && p.dead) {
+          const spawn = p.respawn;
+          p.dead = false;
+          p.respawn = null;
+          world.move(p, spawn, Date.now());
+          world.save(p);
+          p.bag.sync();
+        }
         world.broadcast(kind, p.stats, p);
       }
       break;

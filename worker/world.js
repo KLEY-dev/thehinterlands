@@ -146,11 +146,25 @@ export class World {
     send(p, 'Ready', id);
     return p;
   }
+  spawnPoint(p) {
+    if (p.bed == null) return this.spawn;
+    const [bed] = this.sql.exec('SELECT x,y FROM fixtures WHERE id=?', p.bed);
+    return bed ?? this.spawn;
+  }
+  move(p, { x, y, dir }, now) {
+    p.lastMove = now;
+    Object.assign(p.profile, { x, y });
+    this.stream(p);
+    p.motion = { id_player: p.id, x, y, dir: byte(dir) };
+    this.broadcast('PlayerUpdateUDP', p.motion, p);
+    if (now - p.lastSave > 30000) this.save(p);
+  }
   save(p) {
+    const point = p.respawn ?? p.profile;
     this.sql.exec(
       'UPDATE players SET x=?,y=? WHERE identity=?',
-      p.profile.x,
-      p.profile.y,
+      point.x,
+      point.y,
       p.key,
     );
     p.lastSave = Date.now();
@@ -205,7 +219,11 @@ export class World {
       'ProjectileSpawn',
     ].includes(kind);
     const before = p.bag.state;
-    this.dispatch(p, kind, data, now);
+    if (
+      !p.dead ||
+      ['PlayerStats', 'PlayerUpdateUDP', 'NetText2', 'NetTextPM'].includes(kind)
+    )
+      this.dispatch(p, kind, data, now);
     if (predicted || p.bag.state !== before) p.bag.sync();
   }
   dispatch(p, kind, data, now) {
@@ -220,26 +238,16 @@ export class World {
         return p.bag.command(data);
       case 'PlayerUpdateUDP': {
         if (!validPoint(data)) return;
-        const { x, y } = data;
-        // The Android client handles physics. Limit sudden map jumps and chunk floods.
-        const dt = Math.min(4, (now - p.lastMove) / 1000);
-        if (p.respawn && now > p.respawnUntil) p.respawn = null;
-        if (distance({ x, y }, p.profile) > 640 + dt * 2000) {
-          if (
-            !p.respawn ||
-            ![p.origin, p.respawn, this.spawn].some(
-              (point) => distance(point, { x, y }) < 160,
-            )
-          )
-            return;
-          p.respawn = null;
+        // UpdateTimers may move the body before the respawn button is
+        // pressed. While dead accept only the server's chosen spawn point.
+        if (p.dead) {
+          if (distance(data, p.respawn) < 160)
+            this.move(p, { ...p.respawn, dir: data.dir }, now);
+          return;
         }
-        p.lastMove = now;
-        Object.assign(p.profile, { x, y });
-        this.stream(p);
-        p.motion = { id_player: p.id, x, y, dir: byte(data.dir) };
-        this.broadcast(kind, p.motion, p);
-        if (now - p.lastSave > 30000) this.save(p);
+        const dt = Math.min(4, (now - p.lastMove) / 1000);
+        if (distance(data, p.profile) > 640 + dt * 2000) return;
+        this.move(p, data, now);
         break;
       }
       case 'PlayerUpdateTCP':
@@ -349,16 +357,18 @@ export class World {
     this.broadcast('PlayerInitial', profile, p);
     this.broadcast('ItemHeldChanged', p.bag.held(), p);
     send(p, 'PlayerTeamChange', { id: p.id, new_team: profile.team });
-    p.origin = pos;
     this.life.join(p);
     p.bag.sync();
     send(p, 'Finished', { type: -128 });
     this.life.sendVillagers(p);
-    if (p.bed) {
-      const [bed] = this.sql.exec('SELECT x,y FROM fixtures WHERE id=?', p.bed);
-      if (bed) send(p, 'PlayerPosInitial', bed);
-    }
-    notice(p, 'Connected to The HinterLands. Type /helpworld for commands.');
+    // The first PlayerPosInitial teleports; subsequent ones only set the
+    // death destination. A saved logout position is not a spawn point.
+    const homePoint = this.spawnPoint(p);
+    if (distance(homePoint, pos) > 0) send(p, 'PlayerPosInitial', homePoint);
+    notice(
+      p,
+      `World inventory loaded for ${profile.name}. Death drops items except basic wooden tools. /helpworld`,
+    );
   }
   stream(p) {
     const cx = Math.floor(p.profile.x / (LEAF * TILE)),

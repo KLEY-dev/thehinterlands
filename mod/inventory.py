@@ -149,6 +149,19 @@ def install(root, aliases, expand, replace):
     )
     path = file("Player")
     path.write_text(path.read_text() + expand(player_methods()))
+    # WindowDeath calls SetAlive. Apply the most recent server spawn even if
+    # the local dead timer hasn't advanced since the position update arrived.
+    anchor = "iput v0, p0, @Player->invinc_timer_respawn:F"
+    patch(
+        "Player",
+        anchor,
+        anchor + """
+    iget-object v1, p0, @Player->bagServer:@Cloud
+    if-eqz v1, :local_revive
+    invoke-virtual {p0}, @Player->TeleportToSpawn()V
+    invoke-virtual {p0}, @Player->SendOutStatChange()V
+    :local_revive""",
+    )
     anchor = "iput-object v1, v0, @Screen->pendingLogin:@Initial"
     patch(
         "Screen",
@@ -156,7 +169,11 @@ def install(root, aliases, expand, replace):
         anchor + """
     iget-object v5, v4, @Client->cloud:@Cloud
     iget-object v6, v0, @Screen->my_char:@Player
-    iput-object v5, v6, @Player->bagServer:@Cloud""",
+    iput-object v5, v6, @Player->bagServer:@Cloud
+    iput-object v3, v6, @Player->bagLast:@Bag
+    if-eqz v5, :local_position
+    invoke-virtual {v6, v3, v3}, @Player->SetSpawn(FF)V
+    :local_position""",
     )
     anchor = "instance-of v5, v4, @Login"
     patch(

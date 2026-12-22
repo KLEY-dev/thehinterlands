@@ -63,6 +63,20 @@ const stock = new Set([
   162,
   ...Array.from({ length: 51 }, (_, i) => 163 + i),
 ]);
+// One basic tool of each kind is a permanent fallback. It cannot be farmed
+// into gold, tradable stacks or extra death drops by repeated reconnects.
+const basicTools = [24, 25, 26].map(item);
+function ensureTools(state) {
+  let changed = false;
+  for (const [i, id] of basicTools.entries()) {
+    if (state.slots.some(([n]) => n === id) || state.slots.length >= capacity)
+      continue;
+    state.slots.push([id, 1]);
+    if (state.gear[15 + i] === NOTHING) state.gear[15 + i] = id;
+    changed = true;
+  }
+  return changed;
+}
 function starter() {
   const gear = Array(28).fill(NOTHING);
   gear[10] = item(27);
@@ -103,6 +117,11 @@ function fits(slot, id) {
 }
 function take(state, id, count) {
   if (!validItem(id) || !stackSize(count)) return false;
+  if (
+    basicTools.includes(id) &&
+    state.slots.reduce((n, [type, k]) => n + (type === id ? k : 0), 0) <= count
+  )
+    return false;
   for (const s of state.slots) {
     if (s[0] !== id) continue;
     const n = Math.min(count, s[1]);
@@ -136,7 +155,7 @@ export class Inventory {
       name,
     );
     this.state = row ? JSON.parse(row.body) : starter();
-    if (!row) this.save();
+    if (!row || ensureTools(this.state)) this.save();
     this.profile();
   }
   save(state = this.state) {
@@ -190,6 +209,7 @@ export class Inventory {
   change(fn) {
     const next = structuredClone(this.state);
     if (!fn(next) || next.money < 0 || next.money > 2147483647) return false;
+    if (next.slots.length < this.state.slots.length) ensureTools(next);
     const counts = new Map();
     for (const [id, n] of next.slots) counts.set(id, (counts.get(id) ?? 0) + n);
     next.gear = next.gear.map((id) => (counts.has(id) ? id : NOTHING));
@@ -201,6 +221,26 @@ export class Inventory {
     this.state = next;
     this.profile(previous);
     return true;
+  }
+  spill() {
+    // Equipped slots are references into the bag, not additional stacks.
+    const drops = [];
+    const keep = new Set(basicTools);
+    for (const [id, count] of this.state.slots) {
+      const amount = count - Number(keep.delete(id));
+      if (amount) drops.push([id, amount]);
+    }
+    // Commit the loss before publishing pickups. Gold is a separate wallet.
+    this.change((s) => {
+      s.slots = [];
+      s.gear.fill(NOTHING);
+      ensureTools(s);
+      s.gear[27] = basicTools[0];
+      s.quick = 0;
+      return true;
+    });
+    const { x, y } = this.p.profile;
+    for (const [id, count] of drops) this.world.life.scatter(x, y, id, count);
   }
   exchange(debits, credits = []) {
     return this.change(

@@ -123,10 +123,9 @@ export function died(world, p, d) {
     { id: p.id, cause_of_death: cause, id_damager: killer?.id ?? 0 },
     p,
   );
-  const [bed] = world.sql.exec(
-    'SELECT x,y FROM fixtures WHERE id=?',
-    p.bed ?? -1,
-  );
-  p.respawn = bed ?? world.spawn;
-  p.respawnUntil = now + 15000;
+  p.chest = null;
+  p.respawn = world.spawnPoint(p);
+  world.save(p); // Logging out on the death screen cannot save the corpse position.
+  p.send('PlayerPosInitial', p.respawn);
+  p.bag.spill();
 }
