@@ -1,5 +1,7 @@
 plugins { id 'java' }
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+}
 sourceSets.main.java {
     srcDirs = ['src', '../../ios/src']
     include 'Parity.java', 'ApiAdapter.java', 'BrowserApi.java', 'GameReflection.java', 'Lifecycle.java', 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java'

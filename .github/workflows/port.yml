@@ -21,7 +21,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.14.3'
-          cache-disabled: true
+          cache-read-only: false
+          cache-write-only: false
+          cache-cleanup: never
       - name: Prepare translation tools
         run: |
           cd "$RUNNER_TEMP"
