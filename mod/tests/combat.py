@@ -166,10 +166,23 @@ def exercise(first, second, codec, assets):
         assert (to, kind, m.health) == (1, "PlayerStats", 100)
         strike(50)
         assert victim.health == 100 and victim.invincible_respawned
+        # /kill must work even during the post-respawn protection window.
+        victim.shield_active = j.JBoolean(True)
+        victim.Damage(-1, j.JByte(-122))
+        victim.Damage(-1, j.JByte(-122))
+        assert victim.health == 0 and victim.state == 3 and victim.deaths == 2
+        replies = flush(b)
+        deaths = [m for to, kind, m in replies if kind == "PlayerDied"]
+        assert len(deaths) == 1 and deaths[0].cause_of_death == -122
+        assert deaths[0].id_damager == 0 and remote.kills == 1
+        victim.SetAlive()
+        flush(b)
+        victim.shield_active = j.JBoolean(False)
         print(
             "JVM PvP: private message, projectile, respawn, pushes, shield, invincibility, block, armor, damage, HP, death and scores passed"
         )
-        [(to, kind, packet)] = exchange(0)
+        [(to, kind, packet), (_, position, loc)] = exchange(0)
+        assert position == "EnemyUpdateUDP" and loc.x == 9000 and loc.y == 578 * 32
         assert (to, kind, packet.state) == (2, "EnemyUpdateTCP", 8)
         mob = C(g + "entities.mobs.EnemyTar")()
         packet.UpdateEntity(mob)
@@ -199,7 +212,8 @@ def exercise(first, second, codec, assets):
         mob.Damage(1, j.JByte(1), 0, 0)
         assert mob.vel.x == 28 and mob.vel.y == 7
         print("APK Enemy.Damage -> Worker hit state and knockback step passed")
-        [(_, _, packet)] = exchange(0)
+        [(_, _, packet), (_, position, _)] = exchange(0)
+        assert position == "EnemyUpdateUDP"
         packet.UpdateEntity(mob)
         mob.ANIM_ATTACKING = 1
         mob.selectAttack(0, 0, victim)
@@ -233,7 +247,7 @@ def exercise(first, second, codec, assets):
             assert victim.health == hp and not mob.hit_a_player
             replies = flush(b)
             assert replies[0][1] == "PlayerStats" and replies[0][2].health == hp
-        assert victim.state == 3 and victim.deaths == 2
+        assert victim.state == 3 and victim.deaths == 3
         assert replies[-1][1] == "PlayerDied" and replies[-1][2].cause_of_death == -128
         assert replies[-1][2].id_damager == 0
         print(

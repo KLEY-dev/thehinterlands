@@ -178,47 +178,6 @@ def extract(decoded, out):
     stub(tree, fields + "\n" + code)
 
 
-def deepen_diamonds(background, foreground, depth_px):
-    # AddInOres compares regionY * 32 to ore_diamond_min_depth, then places
-    # ore at regionY * 22 tiles. Correct only the out-of-band veins so the
-    # original RNG sequence, trees, caves and all other ores stay unchanged.
-    side, cell = 704, 22
-    limit = depth_px // 32
-    diamond = materials["ore_diamond"] & 255
-    stone = materials["stone"] & 255
-    tiles = bytearray(foreground)
-    veins = {}
-    for pos, tile in enumerate(tiles):
-        if tile == diamond:
-            x, y = divmod(pos, side)
-            veins.setdefault((x // cell, y // cell), []).append(pos)
-    for (col, row), vein in veins.items():
-        if all(pos % side < limit for pos in vein):
-            continue
-        # Search from a reproducible deep region, preferring the same column.
-        # Keep the entire vein together and never fill caves or replace ore.
-        rows = range(1, limit // cell)
-        for offset in range(side // cell):
-            x = (col + offset) % (side // cell)
-            for step in range(len(rows)):
-                y = rows[(row + step) % len(rows)]
-                delta = ((x - col) * side + y - row) * cell
-                if all(
-                    tiles[i + delta] == background[i + delta] == stone for i in vein
-                ):
-                    for i in vein:
-                        tiles[i] = background[i]
-                        tiles[i + delta] = diamond
-                    break
-            else:
-                continue
-            break
-        else:
-            raise ValueError("No deep stone for diamond vein")
-    assert tiles.count(diamond) == foreground.count(diamond)
-    return bytes(tiles)
-
-
 def generate(tmp):
     apk = ["java", "-jar", os.environ["APKTOOL"]]
     original = Path("mod/input/original.bin")
@@ -250,7 +209,7 @@ def generate(tmp):
         b"".join(bytes(column) for column in layer)
         for layer in (world.tiles_bg, world.tiles)
     ]
-    layers[1] = deepen_diamonds(*layers, world.ore_diamond_min_depth)
+    # Preserve the actual AddInOres output, including its region-index depth check.
     trees = [
         [
             int(getattr(t, k))

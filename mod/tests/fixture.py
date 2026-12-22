@@ -349,8 +349,8 @@ end_vel = physics.index("->VEL_PLAYER_DAMAGED:F")
 velocity = physics[physics.rindex("const/high16 v0,", 0, end_vel):].splitlines()[0]
 stub(
     enemy,
-    "rect_attack hit_a_player damage attack_dist_x ANIM_ATTACKING x_dam y_dam",
-    "HitPlayer UpdateAttackBox Damage",
+    "rect_attack hit_a_player damage attack_dist_x ANIM_ATTACKING x_dam y_dam motion",
+    "HitPlayer UpdateAttackBox Damage cloudMove renderx rendery",
     extra=f""".field public static VEL_PLAYER_DAMAGED:F
 .method public initDamage()V
  .locals 5

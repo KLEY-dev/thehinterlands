@@ -102,6 +102,17 @@ export function hit(world, p, kind, d) {
   });
 }
 
+// The mobile chat normally handles /kill locally. A raw chat command has
+// no local death prediction, so send both the HP transition and death back.
+export function killSelf(world, p) {
+  if (p.dead) return;
+  p.stats = { breath: 100, hunger: 100, ...p.stats, id: p.id, health: 0 };
+  world.broadcast('PlayerStats', p.stats);
+  const death = { id: p.id, cause_of_death: -122, id_damager: 0 };
+  p.send('PlayerDied', death);
+  died(world, p, death);
+}
+
 export function died(world, p, d) {
   const cause = d.cause_of_death;
   if (p.dead || !Number.isInteger(cause) || cause < -128 || cause > -122)
@@ -117,7 +128,7 @@ export function died(world, p, d) {
   p.profile.deaths = increment(p.profile.deaths);
   if (killer) killer.profile.kills = increment(killer.profile.kills);
   if (p.stats) p.stats.health = 0;
-  // The victim already ran IN_PlayerDied locally. An echo double-counts it.
+  // The victim already handled or received PlayerDied. An echo double-counts it.
   world.broadcast(
     'PlayerDied',
     { id: p.id, cause_of_death: cause, id_damager: killer?.id ?? 0 },

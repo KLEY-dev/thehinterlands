@@ -12,3 +12,10 @@ node_modules/
 *.apk
 !/Hinterlands.apk
 *.hlb
+
+# Generated iOS port artifacts
+/ios/build/
+/ios/.gradle/
+/ios/*.ipa
+/Hinterlands-iOS-project.zip
+/ios/build-ios.log

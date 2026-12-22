@@ -1,20 +1,57 @@
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
-import { World } from './world.js';
+import { CAPACITY, World } from './world.js';
+
+function encodePassword(value) {
+  return btoa(
+    Array.from(new TextEncoder().encode(value), (b) =>
+      String.fromCharCode(b),
+    ).join(''),
+  )
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
+}
 
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/admin' || url.pathname === '/admin/restart')
       return admin(request, env, url);
+    // Browser navigation opens the game. Keep the existing JSON discovery
+    // response for clients and monitors requesting / without HTML.
+    if (
+      request.method === 'GET' &&
+      url.pathname === '/' &&
+      request.headers.get('Accept')?.includes('text/html')
+    )
+      return env.ASSETS.fetch(request);
     if (request.method !== 'GET')
       return new Response('GET only', { status: 405 });
+    if (url.pathname.startsWith('/client/')) return env.ASSETS.fetch(request);
     if (!['/', '/health', '/play'].includes(url.pathname))
       return new Response('Not found', { status: 404 });
     if (url.pathname === '/play') {
-      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
-        return new Response('WebSocket required', { status: 426 });
-      if (
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return env.ASSETS.fetch(new URL('/', url));
+      }
+      // Browser sockets cannot set custom headers. Negotiate the protocol
+      // and accept the optional password only on the encrypted upgrade,
+      // never in the request URL, storage, or selected subprotocol.
+      const [protocol, credential] = (
+        request.headers.get('Sec-WebSocket-Protocol') || ''
+      ).split(/,\s*/);
+      if (protocol === 'cloud-4') {
+        if (
+          env.WORLD_PASSWORD &&
+          credential !== 'pw.' + encodePassword(env.WORLD_PASSWORD)
+        )
+          return new Response('Wrong password', { status: 403 });
+        const headers = new Headers(request.headers);
+        headers.set('Sec-WebSocket-Protocol', 'cloud-4');
+        headers.set('X-Hinterlands-Protocol', '4');
+        request = new Request(request, { headers });
+      } else if (
         env.WORLD_PASSWORD &&
         request.headers.get('X-World-Password') !== env.WORLD_PASSWORD
       )
@@ -58,10 +95,7 @@ export class HinterlandsWorld extends DurableObject {
   fetch(request) {
     const url = new URL(request.url);
     const legacy = url.searchParams.get('world') === 'legacy';
-    this.world ??= new World(this.sql, legacy);
-    if (url.pathname === '/admin/restart' && request.method === 'POST')
-      return this.restart(legacy);
-    if (url.pathname !== '/play')
+    if (url.pathname !== '/play' && url.pathname !== '/admin/restart')
       return Response.json(
         {
           game: 'The HinterLands',
@@ -69,18 +103,21 @@ export class HinterlandsWorld extends DurableObject {
           inventory: 'world-account-character',
           deathDrops: true,
           world: legacy ? 'legacy' : 'classic',
-          online: this.world.online.length,
-          capacity: 8,
+          online: this.world?.online.length ?? 0,
+          capacity: CAPACITY,
           endpoint: `wss://${url.host}/play${legacy ? '?world=legacy' : ''}`,
           passwordRequired: !!this.env.WORLD_PASSWORD,
         },
         { headers: { 'Cache-Control': 'no-store' } },
       );
+    this.world ??= new World(this.sql, legacy);
+    if (url.pathname === '/admin/restart' && request.method === 'POST')
+      return this.restart(legacy);
     if (request.headers.get('X-Hinterlands-Protocol') !== '4')
       return new Response('Update Hinterlands.apk for world inventories', {
         status: 426,
       });
-    if (this.world.sessions.size >= 8)
+    if (this.world.sessions.size >= CAPACITY)
       return new Response('World full', { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
@@ -114,7 +151,7 @@ export class HinterlandsWorld extends DurableObject {
         world.receive(session, event.data);
         if (session.profile) {
           clearTimeout(timeout);
-          this.timer ??= setInterval(() => world.tick(), 100);
+          this.timer ??= setInterval(() => world.tick(), 50);
         }
       } catch (error) {
         console.warn('World message rejected', error.name);
@@ -123,6 +160,13 @@ export class HinterlandsWorld extends DurableObject {
     });
     server.addEventListener('close', () => end(1000, 'Disconnected'));
     server.addEventListener('error', () => end(4003, 'Connection error'));
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers:
+        request.headers.get('Sec-WebSocket-Protocol') === 'cloud-4'
+          ? { 'Sec-WebSocket-Protocol': 'cloud-4' }
+          : {},
+    });
   }
 }

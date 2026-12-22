@@ -1,3 +1,4 @@
+import { frame, sendFrame } from './wire.js';
 import {
   AIR,
   SIDE,
@@ -65,21 +66,30 @@ const STUNNED = 13,
 const STEP_MS = 20;
 // LiveStock.SetDefaults: all three species share one square collision box.
 const bodySize = (size) => size * TILE * 1.1;
+// Enemy.SetDefaults scales both axes before each subclass adjusts one.
+export function mobBox(type, size) {
+  const span = bodySize(size);
+  return {
+    width: type === BAT ? span / 2 : span,
+    height:
+      type === TAR || type === TAR + 2 || type === TAR + 3 ? span * 0.8 : span,
+  };
+}
+const playerWidth = 48,
+  playerHeight = 86.4;
 function hitDirection(m, player, dir) {
   // MobDamage.dir is the swing/projectile direction, never an impulse size.
   if (dir === 1 || dir === -1) return dir;
   return deltaX(m.x, player.x) < 0 ? -1 : 1;
 }
 const scatterSpeeds = [4, 8, 12, 20];
-function tarInReach(m, player) {
+export function tarInReach(m, player) {
   // Enemy.SetDefaults, EnemyTar.SetDefaults and Enemy.UpdateAttackBox.
-  const width = m.size * TILE * 1.1,
+  const width = bodySize(m.size),
     reach = width * 0.1;
   const dx = deltaX(player.x, m.x),
     dy = player.y - m.y;
-  const playerWidth = TILE * 2 * 0.75,
-    playerHeight = TILE * 3 * 0.9;
-  const left = dx + playerWidth / 2 < width / 2;
+  const left = m.dir !== 1;
   return (
     dx + playerWidth >= (left ? -reach : 0) &&
     dx <= width + (left ? 0 : reach) &&
@@ -177,21 +187,86 @@ export class Life {
     return true;
   }
   villagers() {
-    // NPCInitial selects the built-in character/dialogue by id. Its GetNPC()
-    // does not copy coordinates; send the matching position packet as well.
-    return Array.from({ length: 3 }, (_, i) => {
+    // One shared set of positions for movement, late joins and trading.
+    return (this.npcs ??= Array.from({ length: 3 }, (_, i) => {
       const x = this.world.spawn.x - 4 * TILE * (i + 1);
+      const y =
+        Math.max(
+          this.world.terrain.surface(tile(x)),
+          this.world.terrain.surface(tile(x + playerWidth - 0.001)),
+        ) * TILE;
       return {
         id: -128 + i,
         x,
-        y: this.world.terrain.surface(tile(x)) * TILE,
+        y,
+        homeX: x,
+        homeY: y,
+        dir: i % 2 ? -1 : 1,
+        walk: {
+          width: playerWidth,
+          height: playerHeight,
+          grounded: true,
+          elapsed: 0,
+          vx: 0,
+          vy: 0,
+          input: 0,
+          turn: 0,
+        },
       };
-    });
+    }));
+  }
+  npcVelocity({ id, walk }) {
+    return { id_npc: id, vel_x: walk.vx, vel_y: walk.vy };
   }
   sendVillagers(p) {
-    for (const pos of this.villagers()) {
-      p.send('NPCInitial', pos);
-      p.send('NPCUpdateUDP', { ...pos, dir: 1 });
+    // GetNPC creates the dialogue/merchant by ID. Position and animation
+    // are separate in 0.449: FigureOutState reads velocity, not displacement.
+    for (const npc of this.villagers()) {
+      const { id, x, y, dir } = npc;
+      p.send('NPCInitial', { id, x, y });
+      p.send('NPCUpdateUDP', { id, x, y, dir });
+      p.send('NPCUpdateTCP', this.npcVelocity(npc));
+    }
+  }
+  moveVillagers(dt, players) {
+    for (const npc of this.villagers()) {
+      const { id, x, y, dir, walk: w } = npc;
+      const { vx, vy } = w;
+      w.elapsed += dt * 1000;
+      while (w.elapsed >= STEP_MS) {
+        w.elapsed -= STEP_MS;
+        // NPC.UpdateOnServer: alternate rest and half-speed walks, steer
+        // back toward spawn outside 320 px and recover after a deep fall.
+        if ((w.turn -= STEP_MS) < 0) {
+          w.turn = 5000 + Math.random() * 15000;
+          if (Math.abs(npc.y - npc.homeY) > 2560) {
+            npc.x = npc.homeX;
+            npc.y = npc.homeY;
+            w.vx = w.vy = 0;
+          }
+          const home = deltaX(npc.homeX, npc.x);
+          if (w.input) w.intent = 0;
+          else if (Math.abs(home) > 320) w.intent = Math.sign(home);
+          else if (w.intent === undefined) w.intent = npc.dir;
+          else
+            w.intent = Math.random() < 0.5 ? 0 : Math.random() < 0.5 ? -1 : 1;
+        }
+        if (this.world.terrain.get(tile(npc.x), tile(npc.y), true) === WATER) {
+          w.intent = Math.sign(deltaX(npc.homeX, npc.x));
+          w.vy = 3;
+        }
+        this.drive(npc, w, w.intent, 2);
+        this.landStep(npc, w);
+      }
+      this.motion(
+        players,
+        npc,
+        'NPCUpdateUDP',
+        { id },
+        x !== npc.x || y !== npc.y || dir !== npc.dir,
+      );
+      if (vx !== w.vx || vy !== w.vy)
+        this.world.broadcast('NPCUpdateTCP', this.npcVelocity(npc));
     }
   }
   join(p) {
@@ -332,28 +407,24 @@ export class Life {
           if (row === undefined) continue;
         } else if (type === BAT) row += 4;
         else if (!this.solid(x, row * TILE - 1)) continue;
-        // A size-2 animal spans three columns. Start above the highest
-        // supporting tile and reject placements inside edited terrain.
-        if (group === STOCK) {
-          for (let i = 1; i * TILE < bodySize(2); i++)
+        const size = group === STOCK ? 2 : enemySize(row * TILE);
+        const box = mobBox(type, size);
+        // A large tar spans four columns. Do not spawn any part in a wall.
+        if (surface && type !== BAT) {
+          for (let i = 1; i * TILE < box.width; i++)
             row = Math.max(row, terrain.surface(wrap(col + i, SIDE)));
-          if (!this.stockFits(x, row * TILE, 2)) continue;
+          if (!this.blocked(row * TILE - 1, x, box.width, true)) continue;
         }
         const y = row * TILE;
+        if (!this.fits(x, y, box)) continue;
         if (
           [...this.mobs.values()].some(
             (m) => m.group === group && distance(m, { x, y }) < TILE * 2,
           )
         )
           continue;
-        if (
-          this.solid(x, y) ||
-          this.solid(x, y + TILE) ||
-          !inRange(player, { x, y })
-        )
-          continue;
-        const id = nextId(this.mobs),
-          size = group === STOCK ? 2 : enemySize(y);
+        if (!inRange(player, { x, y })) continue;
+        const id = nextId(this.mobs);
         const m = {
           id,
           group,
@@ -371,6 +442,7 @@ export class Life {
         count++;
         this.world.broadcast(group + 'Spawned', this.spawnPacket(m));
         this.world.broadcast(group + 'UpdateTCP', this.stats(m));
+
         if (!initial) break;
       }
     }
@@ -385,9 +457,10 @@ export class Life {
   // Enemy.Damage and LiveStock.Damage: VEL_PLAYER_DAMAGED is 7 pixels
   // per physics step. Ignore client x/y; collision and origin belong to us.
   knockBack(m, dir, now) {
-    const size = bodySize(m.size);
-    const width = m.type === BAT ? size / 2 : size;
-    const height = m.group === ENEMY && m.type !== BAT ? size * 0.8 : size;
+    const { width, height } = mobBox(m.type, m.size);
+    const input = m.walk?.input ?? m.hit?.input ?? 0;
+    // A hit cancels movement, not the enemy's existing AI timers.
+    if (m.group === STOCK) m.walk = null;
     const grounded = !m.vy && this.blocked(m.y - 1, m.x, width, true);
     // EntityNew.Stunned doesn't restart its timer for a second hit.
     const stunUntil = m.hit?.stunUntil >= now ? m.hit.stunUntil : now + 500;
@@ -404,7 +477,7 @@ export class Life {
     m.state = m.group === ENEMY ? STUNNED : HIT;
     if (m.group === STOCK) {
       m.dir = dir;
-      m.walk = null;
+      m.hit.input = input;
     }
   }
   // Probe every tile along the leading edge, including the middle of large
@@ -427,11 +500,9 @@ export class Life {
     }
     return true;
   }
-  stockFits(x, y, size) {
-    const span = bodySize(size);
-    if (!this.blocked(y - 1, x, span, true)) return false;
-    for (let row = tile(y); row < Math.ceil((y + span) / TILE); row++) {
-      if (this.blocked(row * TILE, x, span, true)) return false;
+  fits(x, y, { width, height }) {
+    for (let row = tile(y); row < Math.ceil((y + height) / TILE); row++) {
+      if (this.blocked(row * TILE, x, width, true)) return false;
     }
     return true;
   }
@@ -487,6 +558,26 @@ export class Life {
       else if (Math.random() < 1 / 3) m.dir = -m.dir;
     }
   }
+  // ObjectPhysical20.ProcessInput: burst on direction change, accelerate
+  // on subsequent steps. Sneaking halves burst and cap, not acceleration.
+  drive(m, w, dir, cap, sneak = false) {
+    if (dir) {
+      m.dir = dir;
+      const scale = sneak ? 0.5 : 1;
+      w.vx =
+        w.input !== dir
+          ? dir * scale
+          : clamp(
+              w.vx + dir * (w.grounded ? 0.1 : 1),
+              -cap * scale,
+              cap * scale,
+            );
+    } else {
+      w.vx *= w.grounded ? 0.5 : 0.8;
+      if (Math.abs(w.vx) < 1) w.vx = 0;
+    }
+    w.input = dir;
+  }
   walkStock(m, dt) {
     const w = (m.walk ??= {
       width: bodySize(m.size),
@@ -503,17 +594,15 @@ export class Life {
     while (w.elapsed >= STEP_MS) {
       w.elapsed -= STEP_MS;
       this.stockDecision(m, w);
-      // ObjectPhysical20: sneak halves the 1 px burst and 2.5 px cap.
-      if (m.state === 1) {
-        if (w.wall && w.grounded) w.vy = 10;
-        if (w.input !== m.dir) w.vx = m.dir * 0.5;
-        else w.vx = clamp(w.vx + m.dir * (w.grounded ? 0.1 : 1), -1.25, 1.25);
-        w.input = m.dir;
-      } else {
-        w.input = 0;
-        w.vx *= w.grounded ? 0.5 : 0.8;
-        if (Math.abs(w.vx) < 1) w.vx = 0;
-      }
+      // LiveStock.Damage calls SneakStop; wounded animals never graze.
+      if (w.wall && w.grounded) w.vy = 10;
+      this.drive(
+        m,
+        w,
+        m.state === 1 ? m.dir : 0,
+        2.5,
+        m.health === healthFor(m.type, m.size),
+      );
       this.landStep(m, w);
     }
     m.vy = (w.vy * 1000) / STEP_MS;
@@ -524,15 +613,44 @@ export class Life {
     // gravity, resolve Y, then X. Stop exactly at the first tile boundary.
     while (h.stepAt + STEP_MS <= Math.min(now, h.motionUntil)) {
       h.stepAt += STEP_MS;
-      if (m.group === STOCK) m.state = 1;
-      h.vx *= h.grounded ? 0.5 : 0.8;
-      if (Math.abs(h.vx) < 1) h.vx = 0;
+      // LiveStock.Damage immediately holds the escape direction. The
+      // next ProcessInput replaces the impulse with a 1px burst then
+      // 2, 2.5px in air. Enemies release both buttons and coast instead.
+      if (m.group === STOCK) {
+        m.state = 1;
+        this.drive(m, h, m.dir, 2.5);
+      } else this.drive(m, h, 0, 2);
       this.landStep(m, h);
     }
     m.vy = (h.vy * 1000) / STEP_MS;
     // A late re-hit refreshes the impulse, not the stun clock.
     if (now > h.stunUntil && m.group === ENEMY) m.state = 0;
-    if (now > h.motionUntil) m.hit = null;
+    if (now >= h.motionUntil && (m.group === STOCK || now > h.stunUntil)) {
+      if (m.group === STOCK)
+        m.walk = {
+          width: h.width,
+          height: h.height,
+          vx: h.vx,
+          vy: h.vy,
+          grounded: h.grounded,
+          wall: h.wall,
+          input: m.dir,
+          elapsed: (now - h.stepAt) % STEP_MS,
+          turn: 1000,
+        };
+      else if (m.walk) {
+        m.walk.vx = m.walk.intent = m.walk.input = 0;
+        m.walk.vy = h.vy;
+        m.walk.grounded = h.grounded;
+        m.walk.wall = h.wall;
+        if (m.type !== BAT) {
+          // EnemyTar advances both clocks even while stunned.
+          m.walk.decision -= 500;
+          m.walk.jump += 500;
+        }
+      }
+      m.hit = null;
+    }
   }
   damage(p, { type, id, damage, dir }) {
     const m = this.mobs.get(id),
@@ -687,50 +805,110 @@ export class Life {
       body.y = y;
     }
   }
-  moveMob(m, alive, target, dt, now) {
-    const ox = m.x;
-    const tar = m.group === ENEMY && m.type !== BAT;
-    const attacking = tar && alive.some((p) => tarInReach(m, p));
-    const chase = m.group === ENEMY && target && distance(target, m) < 650;
-    const dx = chase
-      ? deltaX(target.x, m.x)
-      : Math.sin(now / 3000 + m.id * 5) * 80;
-    const speed = attacking ? 0 : chase ? (tar ? 100 : 88) : 32;
-    if (Math.abs(dx) > 5) m.dir = dx > 0 ? 1 : -1;
-    const x = wrap(m.x + clamp(dx, -speed * dt, speed * dt));
-    if (m.type === BAT && target) {
-      const y =
-        m.y +
-        clamp(
-          target.y + 30 + Math.sin(now / 500) * 36 - m.y,
-          -speed * dt,
-          speed * dt,
-        );
-      if (!this.solid(x, y)) {
-        m.x = x;
-        m.y = y;
+  // EnemyTar.UpdateTimers and EnemyBat.UpdateTimers choose inputs, not
+  // absolute positions. Apply those inputs to the same body as knockback.
+  moveMob(m, alive, dt) {
+    const bat = m.type === BAT;
+    const w = (m.walk ??= {
+      ...mobBox(m.type, m.size),
+      vx: 0,
+      vy: (m.vy * STEP_MS) / 1000,
+      elapsed: 0,
+      decision: bat ? 0 : 2000,
+      jump: 0,
+      intent: 0,
+    });
+    w.elapsed += dt * 1000;
+    const hurt = m.health < healthFor(m.type, m.size);
+    while (w.elapsed >= STEP_MS) {
+      w.elapsed -= STEP_MS;
+      w.decision -= STEP_MS;
+      w.jump += STEP_MS;
+      const attacking = !bat && alive.some((p) => tarInReach(m, p));
+      if (attacking) {
+        m.state = ATTACK;
+        w.intent = 0;
+      } else if (!bat) m.state = 0;
+      if (w.decision <= 0) {
+        // Bat compares centers. Tar adds half-width again to the rounded
+        // centers before choosing its horizontal target (EnemyTar.UpdateTimers).
+        let target,
+          dx = Infinity;
+        for (const p of alive) {
+          const d = bat
+            ? deltaX(p.x + playerWidth / 2, m.x + w.width / 2)
+            : Math.trunc(
+                deltaX(
+                  Math.trunc(p.x + playerWidth / 2) + playerWidth / 2,
+                  Math.trunc(m.x + w.width / 2) + w.width / 2,
+                ),
+              );
+          if (Math.abs(d) < Math.abs(dx)) {
+            target = p;
+            dx = d;
+          }
+        }
+        if (bat) {
+          w.decision = hurt ? 500 : 10000;
+          w.intent =
+            hurt && target ? Math.sign(dx) || -1 : Math.random() < 0.5 ? -1 : 1;
+          w.up =
+            hurt && target && target.y + playerHeight / 2 > m.y + w.height / 2;
+        } else {
+          const chase = target && (hurt || Math.abs(dx) > 480);
+          w.decision = Math.random() * (chase ? 4000 : 8000);
+          if (attacking) m.dir = Math.sign(dx) || m.dir;
+          else if (chase) w.intent = Math.sign(dx) || -1;
+          else
+            w.intent = Math.random() < 0.5 ? 0 : Math.random() < 0.5 ? -1 : 1;
+          if (
+            !attacking &&
+            w.grounded &&
+            (w.wall || (w.jump > 2000 && target && target.y > m.y))
+          ) {
+            w.vy = 10;
+            w.jump = 0;
+          }
+        }
       }
-    } else if (m.type !== BAT) {
-      if (
-        !attacking &&
-        m.vy === 0 &&
-        this.solid(m.x + 8, m.y - 1) &&
-        (this.solid(x + 8, m.y) || (chase && target.y > m.y + TILE))
-      )
-        m.vy = 310;
-      if (!this.solid(x + 8, m.y)) m.x = x;
-      this.fall(m, m, dt);
+      if (bat && (w.grounded || w.wall || (w.up && w.jump > 700))) {
+        w.vy = w.grounded ? 5 : 8;
+        w.jump = 0;
+      }
+      this.drive(m, w, w.intent, bat ? 2.5 : 2, bat && !hurt);
+      this.landStep(m, w);
+      if (bat) m.state = w.vy > 0 ? 2 : w.vx ? 1 : 0;
+      else if (alive.some((p) => tarInReach(m, p))) m.state = ATTACK;
     }
-    // State 0 explicitly switches back to idle. Movement codes 1/2 don't
-    // stop a looping tar attack. Bats use their own client contact timer.
-    if (tar) m.state = alive.some((p) => tarInReach(m, p)) ? ATTACK : 0;
-    else m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
+    m.vy = (w.vy * 1000) / STEP_MS;
+  }
+  // Keep global spawn/removal and state packets, but don't fan every
+  // 20 Hz position out to distant players. Re-send on entering range,
+  // even if the creature stopped moving before the player got there.
+  motion(players, entity, kind, id, changed) {
+    let packet;
+    for (const p of players) {
+      if (!inRange(p.profile, entity)) {
+        p.visible.delete(entity);
+        continue;
+      }
+      if (!changed && p.visible.has(entity)) continue;
+      p.visible.add(entity);
+      packet ??= frame(kind, {
+        ...id,
+        x: entity.x,
+        y: entity.y,
+        dir: entity.dir,
+      });
+      sendFrame(p, packet);
+    }
   }
   tick(now) {
     const players = this.world.online;
     if (!players.length) return;
-    const dt = clamp((now - this.last) / 1000, 0, 0.15);
+    const dt = this.last ? clamp((now - this.last) / 1000, 0, 0.15) : 0.05;
     this.last = now;
+    this.moveVillagers(dt, players);
     for (const p of players) this.populate(p, now);
     for (const [id, bug] of this.bugs)
       if (!players.some((p) => inRange(p.profile, bug))) {
@@ -751,6 +929,9 @@ export class Life {
           health: fish.stateHealth,
         });
       }
+      const prevX = fish.x,
+        prevY = fish.y,
+        prevDir = fish.dir;
       if (fish.state === HIT && this.troutFits(fish.x, fish.y + dt * 30))
         fish.y += dt * 30;
       const dir =
@@ -761,12 +942,17 @@ export class Life {
             : -1;
       const x = wrap(fish.x + dir * 30 * dt);
       if (this.troutFits(x, fish.y)) fish.x = x;
-      this.world.broadcast('TroutUpdateUDP', {
-        id_byte: id,
-        x: fish.x,
-        y: fish.y,
-        dir,
-      });
+      fish.dir = dir;
+      this.motion(
+        players,
+        fish,
+        'TroutUpdateUDP',
+        { id_byte: id },
+        prevX !== fish.x ||
+          prevY !== fish.y ||
+          prevDir !== dir ||
+          fish.state === HIT,
+      );
     }
     for (const [id, d] of this.drops) {
       if (now > d.expires) {
@@ -779,7 +965,8 @@ export class Life {
         const x = wrap(Math.round(b.x + d.vx * dt));
         if (!this.solid(x, b.y)) b.x = x;
         this.fall(b, d, dt);
-        d.vx *= d.vy === 0 ? 0.3 : 0.94;
+        // Damping values are per 100 ms, independent of network cadence.
+        d.vx *= (d.vy === 0 ? 0.3 : 0.94) ** (dt * 10);
       }
       if (now >= d.ready) {
         // A full bag must not prevent the next nearby player picking it up.
@@ -795,10 +982,6 @@ export class Life {
     }
     const alive = players.filter((p) => !p.dead).map((p) => p.profile);
     for (const m of this.mobs.values()) {
-      const target = alive.reduce(
-        (a, b) => (!a || distance(b, m) < distance(a, m) ? b : a),
-        null,
-      );
       if (!players.some((p) => inRange(p.profile, m))) {
         this.removeMob(m);
         continue;
@@ -818,18 +1001,18 @@ export class Life {
         )
           m.state = ATTACK;
       } else if (m.group === STOCK) this.walkStock(m, dt);
-      else this.moveMob(m, alive, target, dt, now);
+      else this.moveMob(m, alive, dt);
       const regrow = m.sheared && now - m.sheared >= 30000;
       if (regrow) m.sheared = 0;
       if (prev !== m.state || regrow)
         this.world.broadcast(m.group + 'UpdateTCP', this.stats(m));
-      if (ox !== m.x || oy !== m.y || oldDir !== m.dir)
-        this.world.broadcast(m.group + 'UpdateUDP', {
-          id_entity: m.id,
-          x: m.x,
-          y: m.y,
-          dir: m.dir,
-        });
+      this.motion(
+        players,
+        m,
+        m.group + 'UpdateUDP',
+        { id_entity: m.id },
+        ox !== m.x || oy !== m.y || oldDir !== m.dir,
+      );
     }
   }
 }

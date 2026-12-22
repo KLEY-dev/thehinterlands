@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>The HinterLands • Play online</title>
+    <link rel="stylesheet" href="/client/style.css" />
+    <script type="module" src="/client/main.js"></script>
+  </head>
+  <body>
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="sound" viewBox="0 0 24 24">
+        <path
+          d="M2 9h4V7h2V5h2V3h2v18h-2v-2H8v-2H6v-2H2zM15 8h2v2h1v4h-1v2h-2zM18 4h2v3h2v10h-2v3h-2v-4h2V8h-2z"
+        />
+      </symbol>
+      <symbol id="full" viewBox="0 0 24 24">
+        <path
+          d="M2 2h8v3H5v5H2zm12 0h8v8h-3V5h-5zM2 14h3v5h5v3H2zm17 0h3v8h-8v-3h5z"
+        />
+      </symbol>
+      <symbol id="person" viewBox="0 0 24 24">
+        <path d="M9 2h6v2h2v6h-2v2H9v-2H7V4h2zM6 14h12v2h3v6H3v-6h3z" />
+      </symbol>
+      <symbol id="dice" viewBox="0 0 24 24">
+        <path
+          fill-rule="evenodd"
+          d="M4 2h16v2h2v16h-2v2H4v-2H2V4h2zM5 5v4h4V5zm10 0v4h4V5zm-5 5v4h4v-4zm5 5v4h4v-4zM5 15v4h4v-4z"
+        />
+      </symbol>
+      <symbol id="book" viewBox="0 0 24 24">
+        <path
+          fill-rule="evenodd"
+          d="M1 4h9v2h4V4h9v15h-9v2h-4v-2H1zm2 2v11h7V7H9V6zm18 0h-6v1h-1v10h7z"
+        />
+      </symbol>
+    </svg>
+    <main id="lobby">
+      <div id="motes"></div>
+      <section class="welcome">
+        <h1>
+          <span><i></i> THE <i></i></span
+          ><img src="/client/title.png" alt="HinterLands" />
+        </h1>
+        <form id="login" class="panel">
+          <div class="server">
+            <b><em></em> <span id="world">Classic World</span></b
+            ><span id="status">Checking…</span>
+          </div>
+          <label for="name">Character name</label>
+          <div class="field">
+            <svg><use href="#person" /></svg
+            ><input
+              id="name"
+              maxlength="24"
+              placeholder="Enter your name"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            /><button
+              type="button"
+              id="diceBtn"
+              aria-label="Random name"
+              title="Random name"
+            >
+              <svg><use href="#dice" /></svg>
+            </button>
+          </div>
+          <input
+            id="password"
+            class="field"
+            type="password"
+            maxlength="32"
+            placeholder="World password"
+            aria-label="World password"
+            autocomplete="current-password"
+            hidden
+          />
+          <button class="gold" id="join">
+            <span class="triangle"></span
+            ><span id="joinText">Play now</span></button
+          ><output id="error"></output>
+        </form>
+        <button class="help dark">
+          <svg><use href="#book" /></svg> How to play
+        </button>
+      </section>
+      <footer>Web Edition <span>•</span> v108</footer>
+    </main>
+    <section id="game" hidden>
+      <canvas id="view"></canvas>
+      <div id="health" class="dark"></div>
+      <div id="bar"></div>
+      <div id="messages" aria-live="polite"></div>
+      <form id="chat" hidden>
+        <input
+          maxlength="300"
+          placeholder="Message or /online"
+          aria-label="Chat"
+        /><button>Send</button>
+      </form>
+      <div id="touch">
+        <button data-key="ArrowLeft">◀</button
+        ><button data-key="ArrowRight">▶</button
+        ><button data-key="Space">▲</button>
+      </div>
+      <div id="hint"></div>
+    </section>
+    <nav>
+      <button id="bag" hidden aria-label="Inventory" title="Inventory (E)">
+        Bag</button
+      ><button id="talk" hidden title="Chat (Enter)">Chat</button
+      ><button id="audio" aria-label="Toggle sound" title="Sound">
+        <svg><use href="#sound" /></svg></button
+      ><button id="expand" title="Fullscreen" aria-label="Toggle fullscreen">
+        <svg><use href="#full" /></svg></button
+      ><button id="pause" hidden title="Menu (Esc)" aria-label="Menu">
+        ☰
+      </button>
+    </nav>
+    <dialog class="panel">
+      <header>
+        <span id="heading"></span
+        ><button id="close" aria-label="Close">×</button>
+      </header>
+      <div id="content"></div>
+    </dialog>
+    <template id="instructions"
+      ><p>
+        Pick a name and join the shared world. This browser stores your account
+        key. Use the same browser and name to keep your inventory. Clearing site
+        data loses access.
+      </p>
+      <p>
+        <strong>Move</strong> A / D or arrow keys. Space or W to jump and swim.
+        On touchscreens use the arrows.
+      </p>
+      <p>
+        <strong>Tools</strong> Select a slot with 1–6 or tap it. Click or hold
+        on terrain to mine, use the axe on trees and the sword on enemies. Walk
+        over drops to collect them.
+      </p>
+      <p>
+        <strong>Build</strong> Open Bag (E) to select blocks, craft or eat. Tap
+        empty space to place. A hammer removes furniture. Tap a chest to
+        transfer stacks.
+      </p>
+      <p>
+        <strong>Chat</strong> Enter to talk, Esc for the menu. Death drops your
+        items except basic tools.
+      </p></template
+    >
+  </body>
+</html>

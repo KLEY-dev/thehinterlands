@@ -5,13 +5,24 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import org.json.JSONObject;
 
-/** One public, unauthenticated health check per server-list refresh. */
+/** Time the world response on a warm connection, not DNS and TLS startup. */
 public final class CloudStatus extends Thread {
-    public int online, capacity = 8, ping;
+    public int online, capacity = 12, ping;
     public boolean locked;
     public volatile boolean done;
 
     public void run() {
+        try {
+            probe();
+            // Fully consuming the first response allows HTTP connection reuse.
+            // Keep the first real measurement if the warm request fails.
+            if (ping != 0) probe();
+        } catch (Exception unavailable) {
+            // The bookmark remains usable without status data.
+        } finally { done = true; }
+    }
+
+    private void probe() throws Exception {
         HttpURLConnection c = null;
         try {
             long start = System.nanoTime();
@@ -31,6 +42,8 @@ public final class CloudStatus extends Thread {
                     size += n;
                 }
             } finally { in.close(); }
+            long elapsed = System.nanoTime() - start;
+            c = null; // The stream was drained and closed; leave the socket pooled.
             JSONObject data = new JSONObject(new String(buf, 0, size, "UTF-8"));
             if (!"cloud-4".equals(data.getString("protocol"))) return;
             int count = data.getInt("online"), max = data.getInt("capacity");
@@ -38,11 +51,8 @@ public final class CloudStatus extends Thread {
             locked = data.getBoolean("passwordRequired");
             online = count;
             capacity = max;
-            ping = Math.max(1, (int)((System.nanoTime() - start) / 1000000L));
-        } catch (Exception unavailable) {
-            // Keep the static bookmark usable even if the status check fails.
+            ping = Math.max(1, (int)(elapsed / 1000000L));
         } finally {
-            done = true;
             if (c != null) c.disconnect();
         }
     }

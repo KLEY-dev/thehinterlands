@@ -1,0 +1,50 @@
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath 'com.mobidevelop.robovm:robovm-gradle-plugin:2.3.27' }
+}
+apply plugin: 'java'
+apply plugin: 'robovm'
+repositories { mavenCentral() }
+
+ext.mainClassName = 'port.IOSLauncher'
+sourceCompatibility = '1.8'
+targetCompatibility = '1.8'
+sourceSets.main.java {
+    srcDirs = ['src', '../mod/backup']
+    include 'Platform.java', 'IOSLauncher.java', 'KeychainIdentity.java',
+            'CloudMotion.java', 'CloudStatus.java', 'Recovery.java'
+}
+
+def gdx = '1.9.11'
+dependencies {
+    implementation files('build/portable/game.jar')
+    implementation 'com.mobidevelop.robovm:robovm-rt:2.3.27'
+    implementation 'com.mobidevelop.robovm:robovm-cocoatouch:2.3.27'
+    implementation "com.badlogicgames.gdx:gdx-backend-robovm:$gdx"
+    ['gdx', 'gdx-box2d', 'gdx-freetype'].each { module ->
+        implementation "com.badlogicgames.gdx:${module}:$gdx"
+        runtimeOnly "com.badlogicgames.gdx:${module}-platform:${gdx}:natives-ios"
+    }
+    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+    // Compile the shared /health parser; RoboVM's libcore provides org.json.
+    compileOnly 'org.json:json:20240303'
+}
+
+// The private Mac kit includes the pretranslated game and original assets.
+if (file('portable/game.jar').exists()) {
+    tasks.register('prepareGame', Sync) {
+        from 'portable'
+        into 'build/portable'
+    }
+} else {
+    tasks.register('prepareGame', Exec) {
+        inputs.files(fileTree('../mod') { include '*.py', '*.smali.in', 'input/original.bin' }, 'prepare.py')
+        outputs.dir('build/portable')
+        commandLine 'python3', 'prepare.py'
+    }
+}
+compileJava.dependsOn prepareGame
+compileJava.options.encoding = 'UTF-8'
+createIPA.dependsOn build
+launchIPhoneSimulator.dependsOn build
+robovm { archs = 'arm64' }

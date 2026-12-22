@@ -1,6 +1,8 @@
+import { frame, sendFrame } from './wire.js';
+export { frame } from './wire.js';
 import { Inventory } from './inventory.js';
 import { item } from './objects.js';
-import { cleanShots } from './combat.js';
+import { cleanShots, killSelf } from './combat.js';
 import { action } from './actions.js';
 import { Plants } from './plants.js';
 import { ObjectsInWorld } from './objects.js';
@@ -21,6 +23,7 @@ import {
   drop,
 } from './terrain.js';
 
+export const CAPACITY = 12;
 const grid = 16;
 const inRange = (n, max) => Number.isInteger(n) && n >= 0 && n < max;
 const validPoint = ({ x, y }) =>
@@ -33,7 +36,6 @@ const validPoint = ({ x, y }) =>
 const byte = (n) => (Number.isInteger(n) && n >= -128 && n <= 127 ? n : 0);
 const norm = (name) => name.trim().toLowerCase();
 
-export const frame = (kind, data) => kind + '\n' + JSON.stringify(data);
 function send(p, kind, data) {
   p.socket.send(frame(kind, data));
 }
@@ -88,10 +90,13 @@ export class World {
   }
   broadcast(kind, data, exclude, chunk) {
     const message = frame(kind, data);
-    for (const p of this.online)
-      if (p !== exclude && (chunk === undefined || p.loaded.has(chunk)))
-        if (p.socket.readyState === undefined || p.socket.readyState === 1)
-          p.socket.send(message);
+    for (const p of this.sessions)
+      if (
+        p.profile &&
+        p !== exclude &&
+        (chunk === undefined || p.loaded.has(chunk))
+      )
+        sendFrame(p, message);
   }
   tick(now = Date.now()) {
     this.life.tick(now);
@@ -104,7 +109,7 @@ export class World {
       }
     }
   }
-  canUse(p, x, y) {
+  canReach(p, x, y) {
     if (!Number.isSafeInteger(x)) return false;
     x = wrap(x);
     if (
@@ -115,7 +120,12 @@ export class World {
       return false;
     const tx = Math.floor(x / TILE),
       ty = Math.floor(y / TILE);
-    if (!p.loaded.has(chunkId(tx, ty))) return false;
+    return p.loaded.has(chunkId(tx, ty));
+  }
+  canUse(p, x, y) {
+    if (!this.canReach(p, x, y)) return false;
+    const tx = Math.floor(wrap(x) / TILE),
+      ty = Math.floor(y / TILE);
     const claim = this.claimAt(Math.floor(tx / LEAF), Math.floor(ty / LEAF));
     return (
       !claim ||
@@ -126,7 +136,7 @@ export class World {
   connect(socket) {
     let id = 1;
     while ([...this.sessions].some((p) => p.id === id)) id++;
-    if (id > 8) throw Error('World full');
+    if (id > CAPACITY) throw Error('World full');
     const now = Date.now();
     const p = {
       socket,
@@ -134,6 +144,7 @@ export class World {
       notice: (text) => notice(p, text),
       id,
       loaded: new Set(),
+      visible: new WeakSet(),
       shots: new Map(),
       hits: new Map(),
       deadline: now + 60000,
@@ -381,18 +392,9 @@ export class World {
         const x = wrap(column, grid);
         const id = x + grid * y;
         if (!inRange(y, grid) || p.loaded.has(id)) continue;
-        for (const fg of [false, true]) {
-          const rects = this.terrain.rectangles(id, fg);
-          for (let i = 0; i < Math.max(1, rects.length); i += 128) {
-            send(p, 'QuadWithRects', {
-              quad_min_x: x,
-              quad_min_y: y,
-              is_fg: fg,
-              last_for_quad: fg && i + 128 >= rects.length,
-              rectangles: rects.slice(i, i + 128),
-            });
-          }
-        }
+        // Reuse encoded terrain on subsequent logins; edits invalidate the
+        // affected leaf only. Trees and fixtures are always streamed live.
+        for (const packet of this.terrain.packets(id)) p.socket.send(packet);
         p.loaded.add(id);
         this.plants.stream(p, id);
         this.objects.stream(p, id);
@@ -565,6 +567,11 @@ export class World {
   }
   chat(p, text) {
     if (typeof text !== 'string' || !text.trim() || text.length > 365) return;
+    if (/^\/kill(?:\s|$)/i.test(text.trim())) {
+      if (text.trim().toLowerCase() !== '/kill')
+        return notice(p, 'Usage: /kill (your own character only).');
+      return killSelf(this, p);
+    }
     const command = /^\/(accept|deny)\s+(.+)$/i.exec(text);
     if (command) {
       const target = this.online.find(
@@ -580,7 +587,7 @@ export class World {
     } else if (text === '/helpworld')
       notice(
         p,
-        'Choose a color in Social. Owners: /accept Name or /deny Name. /online lists players.',
+        'Choose a color in Social. Owners: /accept Name or /deny Name. /online lists players. /kill kills your character and drops items.',
       );
     else if (text === '/online')
       notice(p, this.online.map((o) => o.profile.name).join(', '));

@@ -28,16 +28,23 @@ function response(key, name, nonce) {
   };
 }
 
-async function open(mf, url = endpoint) {
+async function open(mf, url = endpoint, browserProtocols) {
   const res = await mf.dispatchFetch(url, {
-    headers: {
-      Upgrade: 'websocket',
-      'X-World-Password': 'private',
-      'X-Hinterlands-Entities': '2',
-      'X-Hinterlands-Protocol': '4',
-    },
+    headers: browserProtocols
+      ? {
+          Upgrade: 'websocket',
+          'Sec-WebSocket-Protocol': browserProtocols.join(', '),
+        }
+      : {
+          Upgrade: 'websocket',
+          'X-World-Password': 'private',
+          'X-Hinterlands-Entities': '2',
+          'X-Hinterlands-Protocol': '4',
+        },
   });
   assert.equal(res.status, 101);
+  if (browserProtocols)
+    assert.equal(res.headers.get('Sec-WebSocket-Protocol'), 'cloud-4');
   const socket = res.webSocket,
     messages = [];
   socket.addEventListener('message', ({ data }) => {
@@ -445,7 +452,9 @@ test('claim boundary protects trees and storage; grass grows and pickups resolve
   assert.equal(w.terrain.get(357, 351, true), -126);
   owner.send('ItemPlaceInWorld', { ...spawn, type: -32708 });
   const id = owner.packets('ItemPlaceInWorld')[0].id;
+  guest.send('PlayerUpdateUDP', { ...spawn, x: spawn.x - TILE });
   guest.send('ChestRequestItems', { chest_id: id });
+  guest.send('PlayerUpdateUDP', spawn);
   guest.send('WorldItemRemove', { id });
   assert.equal(guest.packets('ChestSendItems').length, 0);
   assert.equal(owner.packets('WorldItemRemove').length, 0);
@@ -1007,6 +1016,129 @@ test('a dropped stack transfers once to another live player, not the dead player
   assert.equal(recipient.bag.state.slots.find(([id]) => id === item(3))[1], 20);
 });
 
+test('workerd: visitors only see claimed chest updates while standing on it', async (t) => {
+  const mf = runtime(true);
+  t.after(() => mf.dispose());
+  const owner = await login(mf, pair(), 'Builder');
+  const visitor = await login(mf, pair(), 'Visitor');
+  owner.send('QuadOwnClaim', { x_pos: 6, y_pos: 13 });
+  await visitor.wait('OwnedQuadNetwork');
+  const pos = { x: 8960, y: 18624 };
+  owner.send('ItemPlaceInWorld', { ...pos, type: item(60) });
+  const chest = { chest_id: (await visitor.wait('ItemPlaceInWorld')).id };
+  owner.send('ChestRequestItems', chest);
+  await owner.wait('ChestSendItems');
+  visitor.send('ChestRequestItems', chest);
+  await visitor.wait('NetText2', (m) => m.text.includes('Stand directly'));
+  assert.ok(!has(visitor, 'ChestSendItems'));
+  visitor.send('PlayerUpdateUDP', pos);
+  visitor.send('ChestRequestItems', chest);
+  await visitor.wait('ChestSendItems');
+  owner.send('ChestAddItem', {
+    ...chest,
+    chest_pos: 0,
+    item_num: item(1),
+    item_count: 2,
+  });
+  await visitor.wait('ChestAddItem');
+  visitor.send('PlayerUpdateUDP', { ...pos, x: pos.x - TILE });
+  await barrier(visitor, owner);
+  owner.send('ChestRemoveAll', chest);
+  await barrier(owner, visitor);
+  assert.ok(!has(visitor, 'ChestRemoveAll'));
+  owner.socket.close();
+  visitor.socket.close();
+});
+
+test('claimed chest checks feet for each operation across the world seam', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const x = PIXELS - TILE,
+    y = 556 * TILE;
+  world.move(p, { x, y }, Date.now());
+  send('ItemPlaceInWorld', { x, y, type: item(60) });
+  world.sql.exec("INSERT INTO claims VALUES(0,12,'other','Owner','[]')");
+  const chest = { chest_id: 1 };
+  const open = () => send('ChestRequestItems', chest);
+  const views = () =>
+    out.filter((m) => m.startsWith('ChestSendItems\n')).length;
+  const stand = (dx, dy) =>
+    send('PlayerUpdateUDP', { x: x + dx - 24, y: y + dy });
+  // Even one pixel outside is too far; a sprite edge does not count.
+  for (const [dx, dy] of [
+    [-1, 0],
+    [64, 0],
+    [0, -1],
+    [0, 64],
+  ]) {
+    stand(dx, dy);
+    open();
+  }
+  assert.equal(views(), 0);
+  stand(0, 0);
+  open();
+  assert.equal(views(), 1);
+  send('WorldItemRemove', { id: 1, chest_id: 1 });
+  assert.equal(world.sql.exec('SELECT * FROM fixtures').length, 1);
+  send('ChestAddItem', {
+    ...chest,
+    chest_pos: 0,
+    item_num: item(22),
+    item_count: 4,
+  });
+  assert.equal(p.bag.has(item(22)), false);
+  stand(64, 0);
+  send('ChestRemoveAll', chest);
+  assert.equal(p.bag.has(item(22)), false);
+  assert.equal(p.chest, null);
+  stand(63, 63);
+  open();
+  assert.equal(views(), 2);
+  send('ChestRemoveAll', chest);
+  assert.equal(p.bag.has(item(22)), true);
+  p.loaded.delete(12 * 16);
+  open();
+  assert.equal(views(), 2);
+});
+
+test('/kill is self-only, drops once and uses the normal respawn path', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const messages = [];
+  const other = world.connect({ send: (msg) => messages.push(msg) });
+  world.receive(other, frame('Login', {}));
+  world.receive(other, frame('Login', response(pair(), 'Other', other.nonce)));
+  const chat = (text) => send('NetText2', { text, id: other.id });
+  chat('/kill Other');
+  assert.ok(!p.dead && !other.dead);
+  send('PlayerStats', { health: 75, hunger: 80, breath: 60 });
+  p.chest = 42;
+  chat('/kill');
+  const drops = world.life.drops.size;
+  assert.ok(drops > 0);
+  chat('/kill');
+  send('PlayerDied', { cause_of_death: -122 });
+  assert.equal(world.life.drops.size, drops);
+  assert.equal(p.chest, null);
+  assert.equal(p.profile.deaths, 1);
+  assert.equal(other.profile.kills, 0);
+  assert.ok(p.dead && !other.dead);
+  for (const list of [out, messages]) {
+    const deaths = list.filter((m) => m.startsWith('PlayerDied\n'));
+    assert.deepEqual(deaths, [
+      frame('PlayerDied', { id: p.id, cause_of_death: -122, id_damager: 0 }),
+    ]);
+    assert.ok(
+      list.some(
+        (m) =>
+          m.startsWith('PlayerStats\n') &&
+          JSON.parse(m.split('\n')[1]).health === 0,
+      ),
+    );
+  }
+  send('PlayerStats', { health: 100, hunger: 100, breath: 100 });
+  assert.equal(p.dead, false);
+  assert.equal(p.respawn, null);
+});
+
 test('a cross-claim chest rechecks all four tiles after editor access changes', async (t) => {
   const { world, p, send, out } = await localGame(t);
   // x=263 is the last tile in column 5. The chest extends into column 6.
@@ -1021,6 +1153,7 @@ test('a cross-claim chest rechecks all four tiles after editor access changes', 
   send('ChestRequestItems', { chest_id: 1 });
   assert.equal(out.filter((m) => m.startsWith('ChestSendItems\n')).length, 1);
   world.sql.exec('UPDATE claims SET editors=?', JSON.stringify([p.key]));
+  send('ChestRequestItems', { chest_id: 1 });
   send('ChestAddItem', add);
   send('ChestRequestItems', { chest_id: 1 });
   const data = JSON.parse(out.at(-1).split('\n')[1]);
@@ -1503,28 +1636,37 @@ test('old bags regain missing wooden tools once without overwriting better tools
   assert.deepEqual(p.bag.state.gear.slice(15, 18), [24, 25, 26].map(item));
 });
 
-test('natural diamonds only occur in deep stone; saved mining and building still override generation', async (t) => {
+test('all five ores match original 0.449 height ranges and saved edits override generation', async (t) => {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   const sql = { exec: (q, ...args) => db.prepare(q).all(...args) };
   const terrain = new Terrain(sql);
-  let total = 0;
+  // Per-material [count, lowest row, highest row] measured from the pinned
+  // BiomeCreator output, not the nominal depth constants (region vs tile).
+  const ores = Array.from({ length: 5 }, () => [0, SIDE, -1]);
   for (let x = 0; x < SIDE; x++)
     for (let y = 0; y < SIDE; y++) {
-      if (terrain.get(x, y, true) !== -116) continue;
-      assert.ok(y < 246);
-      assert.equal(terrain.get(x, y, false), -125);
-      total++;
+      const band = ores[terrain.get(x, y, true) + 120];
+      if (!band) continue;
+      band[0]++;
+      band[1] = Math.min(band[1], y);
+      band[2] = Math.max(band[2], y);
     }
-  assert.equal(total, 205);
-  assert.equal(terrain.get(418, 553, true), -127);
-  assert.equal(terrain.get(418, 154, true), -116);
-  terrain.set(418, 553, true, -116);
-  terrain.set(418, 154, true, AIR);
+  assert.deepEqual(ores, [
+    [1020, 0, 554],
+    [1261, 0, 622],
+    [140, 0, 551],
+    [161, 22, 553],
+    [205, 0, 553],
+  ]);
+  assert.equal(terrain.get(418, 553, true), -116);
+  assert.equal(terrain.get(418, 154, true), -125);
+  terrain.set(418, 553, true, AIR);
+  terrain.set(418, 154, true, -116);
   const back = new Terrain(sql);
-  assert.equal(back.get(418, 553, true), -116);
-  assert.equal(back.get(418, 154, true), AIR);
+  assert.equal(back.get(418, 553, true), AIR);
+  assert.equal(back.get(418, 154, true), -116);
 });
 
 test('classic shores stream all five vanilla cacti rooted in sand', async (t) => {
@@ -1622,15 +1764,15 @@ test('knockback resolves the whole hitbox against walls and ceilings and wraps a
     y < 320 || y >= 416 || (x >= 416 && y >= 352 && y < 384);
   life.knockBack(m, 1, 0);
   assert.equal(m.state, 16);
-  life.stepHit(m, 200);
+  life.stepHit(m, 240);
   assert.equal(m.x, 416 - 70.4);
   assert.ok(m.y <= 416 - 70.4);
   life.stepHit(m, 600);
   assert.equal(m.y, 320);
-  m.x = 5;
+  m.x = 0.5;
   life.knockBack(m, -1, 600);
   life.stepHit(m, 620);
-  assert.equal(m.x, PIXELS - 16);
+  assert.equal(m.x, PIXELS - 0.5);
 });
 
 test('livestock walk with the original rectangle and fixed steps, jump at walls and graze without mining', async (t) => {
@@ -1661,7 +1803,7 @@ test('livestock walk with the original rectangle and fixed steps, jump at walls 
   life.walkStock(sheep, 0.1);
   assert.equal(sheep.walk.vx, 1.25);
   wall = true;
-  assert.equal(life.stockFits(352, 320, 2), false);
+  assert.equal(life.fits(352, 320, sheep.walk), false);
   for (let i = 0; i < 30 && !sheep.walk.wall; i++) life.walkStock(sheep, 0.02);
   assert.equal(sheep.x, 416 - 70.4);
   life.walkStock(sheep, 0.02);
@@ -1763,3 +1905,240 @@ test(
     legacy.socket.close();
   },
 );
+
+test('workerd: 12 signed players per world, reject the 13th and reuse vacated IDs', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const peers = [];
+  for (let i = 1; i <= 12; i++) {
+    const p = await login(mf, pair(), 'Miner' + i);
+    assert.equal(p.id, i);
+    peers.push(p);
+  }
+  const status = await (
+    await mf.dispatchFetch('https://example.test/health')
+  ).json();
+  assert.equal(status.capacity, 12);
+  assert.equal(status.online, 12);
+  const full = await mf.dispatchFetch(endpoint, {
+    headers: {
+      Upgrade: 'websocket',
+      'X-World-Password': 'private',
+      'X-Hinterlands-Protocol': '4',
+    },
+  });
+  assert.equal(full.status, 503);
+  peers[9].socket.close();
+  await peers[0].wait('PlayerDisconnect', (d) => d.player_id === 10);
+  peers[9] = await login(mf, pair(), 'NewMiner');
+  assert.equal(peers[9].id, 10);
+  for (const p of peers) p.socket.close();
+});
+
+test('NPCs move, stop their walk animation at rest and sync live coordinates on join', async (t) => {
+  const { world, p, out } = await localGame(t);
+  const life = world.life;
+  const [npc] = life.villagers();
+  const x = npc.x;
+  out.length = 0;
+  world.tick(1000);
+  assert.ok(npc.x > x);
+  const updates = (k) =>
+    out
+      .filter((m) => m.startsWith(k + '\n'))
+      .map((m) => JSON.parse(m.split('\n')[1]));
+  assert.equal(updates('NPCUpdateUDP').find((d) => d.id === npc.id).x, npc.x);
+  assert.ok(updates('NPCUpdateTCP').find((d) => d.id_npc === npc.id).vel_x > 0);
+  npc.walk.turn = 0;
+  world.tick(1100);
+  assert.equal(npc.walk.vx, 0);
+  assert.equal(
+    updates('NPCUpdateTCP')
+      .filter((d) => d.id_npc === npc.id)
+      .at(-1).vel_x,
+    0,
+  );
+  const stopped = npc.x;
+  world.tick(1200);
+  assert.equal(npc.x, stopped);
+  out.length = 0;
+  life.sendVillagers(p);
+  assert.deepEqual(updates('NPCInitial')[0], {
+    id: npc.id,
+    x: stopped,
+    y: npc.y,
+  });
+  assert.equal(updates('NPCUpdateUDP')[0].x, stopped);
+});
+
+test('injured livestock leave sneak, run at the full APK cap and never pause to graze', async (t) => {
+  const {
+    world: { life },
+  } = await localGame(t);
+  life.solid = (_, y) => y < 320;
+  for (const type of [-128, -127, -126]) {
+    const m = {
+      x: 320,
+      y: 320,
+      vy: 0,
+      group: 'LiveStock',
+      type,
+      dir: -1,
+      size: 2,
+      health: 99,
+    };
+    life.knockBack(m, 1, 0);
+    assert.equal(m.hit.vx, 42);
+    for (const [now, speed] of [
+      [20, 1],
+      [40, 2],
+      [60, 2.5],
+    ]) {
+      life.stepHit(m, now);
+      assert.equal(m.hit.vx, speed);
+    }
+    life.stepHit(m, 400);
+    const x = m.x;
+    life.stepHit(m, 500);
+    assert.ok(m.x > x);
+    life.walkStock(m, 0.1);
+    assert.equal(m.walk.vx, 2.5);
+    const start = m.x;
+    life.walkStock(m, 0.4);
+    assert.ok(Math.abs(m.x - start - 50) < 1e-6);
+    assert.equal(m.state, 1);
+  }
+});
+
+test('tar reach follows facing direction, including the seam; enemy bodies cannot pass through walls', async (t) => {
+  const { mobBox, tarInReach } = await import('./life.js');
+  const {
+    world: { life },
+  } = await localGame(t);
+  for (const size of [1, 2, 3]) {
+    const width = size * 32 * 1.1;
+    for (const type of [-32768, -32766, -32765])
+      assert.deepEqual(mobBox(type, size), { width, height: width * 0.8 });
+    assert.deepEqual(mobBox(-32767, size), { width: width / 2, height: width });
+    const m = { x: PIXELS - 16, y: 320, dir: 1, size };
+    const player = { x: width - 16 + 2, y: 320 };
+    assert.ok(tarInReach(m, player));
+    m.dir = -1;
+    assert.ok(!tarInReach(m, player));
+    assert.ok(!tarInReach(m, { x: m.x, y: m.y + width * 1.2 + 1 }));
+  }
+  life.solid = (x, y) => y < 320 || (x >= 416 && y >= 352 && y < 384);
+  const m = {
+    type: -32766,
+    x: 320,
+    y: 320,
+    vy: 0,
+    dir: 1,
+    size: 2,
+    health: 180,
+    state: 0,
+  };
+  life.moveMob(m, [], 0.02);
+  m.walk.decision = 0;
+  life.moveMob(m, [{ x: 500, y: 320 }], 0.4);
+  assert.equal(m.x, 416 - 70.4);
+  assert.equal(m.walk.wall, true);
+  assert.equal(m.walk.height, 70.4 * 0.8);
+});
+
+test('unchanged terrain packets are shared and edits invalidate only their own leaf', async (t) => {
+  const {
+    world: { terrain },
+  } = await localGame(t);
+  const first = terrain.packets(0),
+    second = terrain.packets(1);
+  assert.equal(terrain.packets(0), first);
+  terrain.set(0, 0, true, terrain.get(0, 0, true) === AIR ? -125 : AIR);
+  assert.notDeepEqual(terrain.packets(0), first);
+  assert.equal(terrain.packets(1), second);
+});
+
+test('position fanout skips distant players and resyncs even a stationary mob on re-entry', async (t) => {
+  const { world, p, out } = await localGame(t);
+  const mob = { x: PIXELS - 16, y: 320, dir: 1 };
+  const update = (changed) =>
+    world.life.motion([p], mob, 'EnemyUpdateUDP', { id_entity: 42 }, changed);
+  Object.assign(p.profile, { x: 5, y: 320 });
+  out.length = 0;
+  update(true);
+  update(false);
+  assert.equal(out.length, 1);
+  p.profile.x = PIXELS / 2;
+  mob.x = PIXELS - 32;
+  update(true);
+  assert.equal(out.length, 1);
+  p.profile.x = 5;
+  update(false);
+  assert.equal(out.length, 2);
+  assert.equal(JSON.parse(out[1].split('\n')[1]).x, mob.x);
+});
+
+test('browser WebCrypto sign-in shares a locked world with native clients', async (t) => {
+  const { login: browserLogin, protocols } =
+    await import('../web/client/auth.js');
+  const { createWorld } = await import('../web/client/world.js');
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  for (const password of ['', 'incorrect']) {
+    const response = await mf.dispatchFetch(endpoint, {
+      headers: {
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Protocol': protocols(password).join(', '),
+      },
+    });
+    assert.equal(response.status, 403);
+  }
+  const phone = await login(mf, pair(), 'Phone');
+  const browser = await open(mf, endpoint, protocols('private'));
+  const keys = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign', 'verify'],
+  );
+  browser.send('Login', await browserLogin(keys, 'Web łódź', browser.nonce));
+  await browser.wait('Finished');
+  assert.equal((await phone.wait('PlayerInitial')).name, 'Web łódź');
+  const client = createWorld();
+  for (const [kind, data] of browser.messages) client.update(kind, data);
+  assert.equal(client.actors.get('Player' + phone.id).name, 'Phone');
+  assert.equal(client.get(8960, 18464), -112);
+  assert.equal(client.blocked(8960, 18496), false);
+  assert.equal(client.blocked(8960, 18495), true);
+  browser.send('PlayerUpdateUDP', { x: 8960, y: 18496, dir: 1 });
+  assert.equal((await phone.wait('PlayerUpdateUDP')).x, 8960);
+  browser.send('TileSetTypeFG', { x: 8960, y: 18464, type: AIR });
+  assert.equal((await phone.wait('TileSetTypeFG')).type, AIR);
+  phone.send('NetText2', { text: 'Welcome!' });
+  assert.equal(
+    (await browser.wait('NetText2', (d) => d.id === phone.id)).text,
+    'Welcome!',
+  );
+  browser.socket.close();
+  phone.socket.close();
+});
+
+test('web client uses wrapped pixels and independent terrain layers', async () => {
+  const { createWorld, delta } = await import('../web/client/world.js');
+  const w = createWorld();
+  assert.ok(w.blocked(PIXELS - 16, 32));
+  for (const x of [0, 15])
+    w.update('QuadWithRects', {
+      quad_min_x: x,
+      quad_min_y: 0,
+      is_fg: true,
+      last_for_quad: true,
+      rectangles: [],
+    });
+  assert.ok(!w.blocked(PIXELS - 16, 32));
+  w.update('TileSetTypeFG', { x: 16, y: 48, type: -125 });
+  assert.ok(w.blocked(PIXELS - 16, 32));
+  w.update('TileFGToBG', { x: 16, y: 48 });
+  assert.equal(w.get(PIXELS + 16, 48, false), -125);
+  assert.ok(!w.blocked(PIXELS - 16, 32));
+  assert.equal(delta(3, PIXELS - 5), 8);
+});
