@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { Miniflare } from 'miniflare';
+import { release, emulator } from '../browser/site/android/release.js';
+
+test('WASM launch points to the signed Android package in the same pinned release', async () => {
+  const catalog = JSON.parse(await readFile('browser/catalog.json', 'utf8'));
+  assert.equal(catalog.format, 1);
+  const query = emulator.searchParams;
+  assert.equal(emulator.origin, 'https://1vcian.me');
+  assert.equal(query.get('net'), 'offline');
+  assert.equal(query.get('catalog'), release + 'browser/catalog.json');
+  const entry = catalog.apps.find((a) => a.id === query.get('app'));
+  assert.equal(entry.package, 'com.ackmi.hinterlands_cloud');
+  assert.equal(
+    new URL(entry.apk, query.get('catalog')).href,
+    release + 'Hinterlands.apk',
+  );
+  const apk = await readFile('Hinterlands.apk');
+  assert.equal(entry.size, apk.length);
+  assert.equal(entry.sha256, createHash('sha256').update(apk).digest('hex'));
+});
+
+test('GET /play serves the launcher without granting game access', async (t) => {
+  const mf = new Miniflare({
+    modules: true,
+    modulesRules: [{ type: 'ESModule', include: ['**/*.js'] }],
+    scriptPath: 'worker/index.js',
+    compatibilityDate: '2026-03-01',
+    compatibilityFlags: ['nodejs_compat'],
+    durableObjects: {
+      WORLDS: { className: 'HinterlandsWorld', useSQLite: true },
+    },
+    bindings: { WORLD_PASSWORD: 'private' },
+    serviceBindings: {
+      ASSETS: (request) => new Response(new URL(request.url).pathname),
+    },
+  });
+  t.after(() => mf.dispose());
+  const base = 'https://game.test';
+  assert.equal(
+    await (await mf.dispatchFetch(base + '/play?world=legacy')).text(),
+    '/',
+  );
+  assert.equal(
+    await (await mf.dispatchFetch(base + '/android/launcher.js')).text(),
+    '/android/launcher.js',
+  );
+  assert.equal(
+    (
+      await mf.dispatchFetch(base + '/play', {
+        headers: { Upgrade: 'websocket' },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await (await mf.dispatchFetch(base + '/health')).json()).online,
+    0,
+  );
+});

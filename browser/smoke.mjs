@@ -1,24 +1,13 @@
-// End-to-end test on a fresh desktop Chrome profile. No account or saved world.
+// Opt-in real Android integration test. Uses the same public URL as /play.
 import { chromium } from 'playwright-core';
-import { readFileSync } from 'node:fs';
+import { PNG } from 'pngjs';
 import { setTimeout as wait } from 'node:timers/promises';
-const {
-  apps: [app],
-} = JSON.parse(readFileSync(new URL('catalog.json', import.meta.url)));
-const catalog = `https://raw.githubusercontent.com/KLEY-dev/thehinterlands/${process.env.GITHUB_SHA}/browser/catalog.json`;
-const url = new URL('https://1vcian.me/Vetro/app/');
-url.search = new URLSearchParams({
-  embed: '1',
-  cpus: '2',
-  profile: 'tablet-light',
-  app: app.id,
-  catalog,
-  net: 'offline',
-});
+import { emulator } from './site/android/release.js';
+
 // A private tab caps OPFS well below the size of Android's disk cache.
 const browser = await chromium.launchPersistentContext('', {
-  viewport: { width: 1024, height: 720 },
   channel: 'chrome',
+  viewport: { width: 1024, height: 720 },
   args: [
     '--enable-unsafe-swiftshader',
     '--use-angle=swiftshader',
@@ -31,109 +20,95 @@ const report = (s) =>
     '::notice::' +
       String(s)
         .replace(/[\r\n%]/g, ' ')
-        .slice(0, 340),
+        .slice(0, 400),
   );
-let issues = 0;
+const shell = (cmd) =>
+  page.evaluate(
+    async (command) => (await window.vetroAndroid.shell(command)).stdout,
+    cmd,
+  );
+const focus = () => shell('dumpsys window | grep mCurrentFocus');
+const frames = () => page.evaluate(() => window.vetroState.perf.frames);
 page.on('console', (msg) => {
-  if (
-    msg.type() === 'error' &&
-    /vetro: disk|CORS|Content-Range/i.test(msg.text()) &&
-    issues++ < 5
-  )
-    report(msg.text());
-});
-page.on('response', (res) => {
-  if (res.url().endsWith('.img') && res.status() !== 206 && issues++ < 5)
-    report(
-      'guest disk status: ' + res.status() + ' ' + new URL(res.url()).pathname,
-    );
+  if (msg.type() === 'error') console.warn(msg.text().slice(0, 180));
 });
 try {
-  await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  report(
-    await page.evaluate(
-      async () =>
-        'Browser storage quota GiB: ' +
-        Math.round((await navigator.storage.estimate()).quota / 2 ** 30),
-    ),
+  await page.goto(emulator.href, {
+    waitUntil: 'domcontentloaded',
+    timeout: 60000,
+  });
+  // The isolation service worker may refresh the tab once during boot.
+  await page.waitForFunction(
+    () => {
+      const phase = window.vetroCatalog?.state().apps[0]?.phase;
+      return (
+        phase === 'failed' ||
+        (phase === 'installed' &&
+          !window.vetroState.covered &&
+          window.vetroAndroid.state().adb.state === 'ready')
+      );
+    },
+    null,
+    { polling: 2500, timeout: 480000 },
   );
-  const sh = (cmd) =>
-    page.evaluate(async (command) => {
-      const r = await window.vetroAndroid.shell(command);
-      return r.stdout + r.stderr;
-    }, cmd);
-
-  const start = Date.now();
-  let ready = false;
-  while (Date.now() - start < 480000) {
-    await wait(15000);
-    const state = await page
-      .evaluate(() => ({
-        message: document.getElementById('progress-line')?.textContent,
-        phase: window.vetroCatalog?.state().apps[0]?.phase,
-        covered: window.vetroState?.covered,
-        adb: window.vetroAndroid?.state().adb.state,
-      }))
-      .catch(() => null);
-    report(JSON.stringify(state));
-    if (
-      state?.phase === 'installed' &&
-      !state.covered &&
-      state.adb === 'ready'
-    ) {
-      ready = true;
-      break;
-    }
-    if (state?.phase === 'failed') {
-      report(
-        await sh(
-          'echo $PATH; /system/bin/ls -l /system/bin/pm /system/bin/cmd /system/bin/am 2>&1; /system/bin/pm list packages com.ackmi 2>&1; getprop sys.boot_completed',
-        ),
-      );
-      report(
-        await sh(
-          'cmd package list packages com.ackmi 2>&1; dumpsys window | grep mCurrentFocus',
-        ),
-      );
-      report(
-        await sh(
-          'cat /system/bin/pm 2>&1 | head -c 120; /system/bin/sh /system/bin/pm list packages com.ackmi',
-        ),
-      );
-      break;
-    }
-  }
-  if (!ready) throw Error('Android did not confirm installation and launch');
-  const focus = () => sh('dumpsys window | grep mCurrentFocus');
-  await wait(12000);
+  const message = await page.locator('#progress-line').textContent();
+  report(message.trim());
+  if (
+    await page.evaluate(
+      () => window.vetroCatalog.state().apps[0].phase !== 'installed',
+    )
+  )
+    throw Error('APK not installed');
+  await wait(15000);
   let current = await focus();
   report(current);
-  if (current.includes('BackupActivity')) {
-    await sh('input tap 176 365');
-    await wait(25000);
+  // The Play button is in the left third of BackupActivity on a 960x600 tablet.
+  for (const y of [343, 365]) {
+    if (!current.includes('BackupActivity')) break;
+    await shell(`input tap 176 ${y}`);
+    await wait(30000);
     current = await focus();
     report(current);
-    if (current.includes('BackupActivity')) {
-      await sh('input tap 176 343');
-      await wait(25000);
-      current = await focus();
-      report(current);
-    }
   }
-  await wait(20000);
+  if (!current.includes('com.ackmi.the_hinterlands.MainActivity'))
+    throw Error('Play did not start the game');
+  await wait(65000);
+  const before = await frames();
+  await wait(12000);
+  const after = await frames();
+  const png = PNG.sync.read(await page.screenshot({ path: 'android.png' }));
+  // Sample only the middle of the guest, excluding the bezel and Android bars.
+  const colors = new Set();
+  let lit = 0;
+  for (let y = 120; y < 590; y += 2)
+    for (let x = 110; x < 914; x += 2) {
+      const i = 4 * (y * png.width + x),
+        r = png.data[i],
+        g = png.data[i + 1],
+        b = png.data[i + 2];
+      if (Math.max(r, g, b) > 60) lit++;
+      colors.add((r >> 4) * 256 + (g >> 4) * 16 + (b >> 4));
+    }
   current = await focus();
   report(current);
-  if (!current.includes('MainActivity')) {
-    report(await sh('logcat -d -s AndroidRuntime:E | tail -12'));
-    throw Error('Game activity not confirmed');
-  }
   report(
-    await sh(
-      'dumpsys gfxinfo com.ackmi.hinterlands_cloud | grep -i frames | head -3',
+    `Guest display: ${after - before} frame updates in 12 s; ${colors.size} quantized colors, ${lit} non-dark samples.`,
+  );
+  report(
+    await shell(
+      'dumpsys SurfaceFlinger --list | grep -i hinterlands | head -4',
     ),
   );
+  if (
+    !current.includes('com.ackmi.the_hinterlands.MainActivity') ||
+    colors.size < 24 ||
+    lit < 500 ||
+    after <= before
+  )
+    throw Error('No active game display confirmed');
 } catch (e) {
   report(e.message);
+  await page.screenshot({ path: 'android.png' }).catch(() => {});
   throw e;
 } finally {
   await browser.close();

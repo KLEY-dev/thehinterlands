@@ -1,0 +1,242 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #0c1d25;
+  color: #fffdf3;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+a,
+button {
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+button:hover,
+a:hover {
+  filter: brightness(1.13);
+  color: white;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 5px;
+}
+main {
+  background:
+    linear-gradient(#03162955, transparent 23%, transparent 67%, #00131fd9),
+    center/cover url(landscape.webp);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(16px, 3vw, 40px);
+}
+header,
+footer,
+.badge,
+#help,
+.needs,
+#start {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header,
+footer {
+  gap: 12px;
+  font-size: 14px;
+}
+footer {
+  flex-wrap: wrap;
+  text-shadow: 0 2px 4px #001826;
+}
+footer a:hover {
+  text-decoration: underline;
+}
+.badge,
+#help {
+  border: 1px solid #feffff45;
+  background: #0e2137d9;
+  box-shadow: 0 2px 4px #00152240;
+  border-radius: 12px;
+  padding: 9px 15px;
+  gap: 9px;
+}
+.badge svg {
+  width: 25px;
+  color: #98dc76;
+}
+.badge b {
+  color: #c6d5df;
+  font-weight: 500;
+  padding-left: 10px;
+  border-left: 1px solid #fff4;
+}
+#help span {
+  border: 2px solid #ffdd88;
+  color: #ffdd88;
+  border-radius: 50%;
+  text-align: center;
+  line-height: 17px;
+  width: 21px;
+  font-weight: 800;
+}
+section {
+  align-self: center;
+  text-align: center;
+  padding: 25px 0 7vh;
+}
+h1 {
+  margin: 0 auto clamp(32px, 6vh, 74px);
+  width: min(54vw, 78vh, 670px);
+  filter: drop-shadow(0 5px 0 #231709) drop-shadow(0 8px 10px #0c243354);
+}
+img {
+  display: block;
+  width: 100%;
+}
+.launch {
+  margin: auto;
+  width: min(410px, 90vw);
+  background: linear-gradient(#162a36f7, #0c1c29fa);
+  border: 1px solid #f5d496aa;
+  box-shadow:
+    0 0 0 5px #0b1926ef,
+    0 16px 32px #00162477;
+  padding: 23px;
+  border-radius: 18px;
+}
+#start {
+  font-size: 24px;
+  color: #38200d;
+  letter-spacing: -0.4px;
+  font-weight: 800;
+  background: linear-gradient(#ffe391, #ffad32);
+  box-shadow:
+    inset 0 2px #fff9bd,
+    0 5px #b15e19,
+    0 7px 0 2px #060d13;
+  justify-content: center;
+  width: 100%;
+  gap: 12px;
+  border-radius: 10px;
+  padding: 12px;
+}
+#start:active {
+  transform: translateY(3px);
+}
+#start svg {
+  width: 24px;
+}
+p {
+  margin: 22px 0 18px;
+}
+.needs {
+  border-top: 1px solid #fff2;
+  justify-content: center;
+  padding-top: 14px;
+  font-size: 14px;
+  gap: 13px;
+  color: #ffdc95;
+  font-weight: 650;
+}
+.needs span + span:before {
+  content: '•';
+  margin-right: 13px;
+}
+small {
+  display: block;
+  color: #c5d1da;
+  margin-top: 5px;
+  font-size: 14px;
+}
+dialog {
+  max-width: min(460px, 94vw);
+  background: #142735;
+  border: 1px solid #ffdd8899;
+  border-radius: 18px;
+  color: inherit;
+  padding: 22px 30px;
+}
+dialog::backdrop {
+  background: #031421c9;
+}
+dialog button {
+  float: right;
+  font-size: 25px;
+}
+h2 {
+  margin: 0;
+  color: #ffdc95;
+}
+dialog p {
+  margin: 12px 0;
+  color: #e2edf2;
+}
+@media (max-width: 700px) {
+  header,
+  footer {
+    font-size: 12px;
+  }
+  .badge,
+  #help {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+  h1 {
+    width: 89vw;
+  }
+  .launch {
+    padding: 17px;
+  }
+  .needs,
+  small {
+    font-size: 13px;
+  }
+  section {
+    font-size: 14px;
+  }
+  main {
+    background-position: 32% center;
+  }
+  #start {
+    font-size: 21px;
+  }
+  footer {
+    justify-content: center;
+  }
+}
+@media (max-height: 560px) {
+  h1 {
+    width: 47vh;
+    margin-bottom: 20px;
+  }
+  section {
+    padding: 12px;
+  }
+  .launch {
+    padding: 12px 20px;
+  }
+  #start {
+    font-size: 19px;
+    padding: 6px;
+  }
+  .launch p {
+    margin: 12px 0 5px;
+  }
+  .needs {
+    padding-top: 4px;
+  }
+  main {
+    padding: 10px 16px;
+  }
+}

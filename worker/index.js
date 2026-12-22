@@ -9,11 +9,19 @@ export default {
       return admin(request, env, url);
     if (request.method !== 'GET')
       return new Response('GET only', { status: 405 });
+    // Only the Android emulator's launcher lives here. Native WSS upgrades
+    // still use the original password check and Durable Object below.
+    if (
+      url.pathname.startsWith('/android/') ||
+      (url.pathname === '/' &&
+        request.headers.get('Accept')?.includes('text/html'))
+    )
+      return env.ASSETS.fetch(request);
     if (!['/', '/health', '/play'].includes(url.pathname))
       return new Response('Not found', { status: 404 });
     if (url.pathname === '/play') {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
-        return new Response('WebSocket required', { status: 426 });
+        return env.ASSETS.fetch(new URL('/', url));
       if (
         env.WORLD_PASSWORD &&
         request.headers.get('X-World-Password') !== env.WORLD_PASSWORD
