@@ -10,6 +10,7 @@ const fixtures = new Set(
     195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207,
   ].map(item),
 );
+export const beds = new Set([59, 100, 101, 102, 103].map(item));
 const CHEST = item(60),
   DOOR = item(20),
   SIGN = item(187);
@@ -96,20 +97,25 @@ export class ObjectsInWorld {
       if (label) p.send('SignText', { sign_id: id, text: label });
     }
   }
+  canUse(p, { type, x, y }) {
+    const w = this.world;
+    if (!w.canUse(p, x, y)) return false;
+    // Recheck all four tiles on every chest operation. A claim or editor
+    // grant can change after placement while another player has it open.
+    return (
+      type !== CHEST ||
+      (w.canUse(p, x + TILE, y) &&
+        w.canUse(p, x, y + TILE) &&
+        w.canUse(p, x + TILE, y + TILE))
+    );
+  }
   receive(p, kind, d) {
     const w = this.world;
     if (kind === 'ItemPlaceInWorld') {
       const { x, y, type } = d,
         dir = !!d.dir;
-      if (!fixtures.has(type) || !w.canUse(p, x, y)) return;
+      if (!fixtures.has(type) || !this.canUse(p, d)) return;
       const chunk = chunkAt(x, y);
-      if (
-        type === CHEST &&
-        (!w.canUse(p, x + TILE, y) ||
-          !w.canUse(p, x, y + TILE) ||
-          !w.canUse(p, x + TILE, y + TILE))
-      )
-        return;
       const [row] = this.sql.exec(
         'INSERT OR IGNORE INTO fixtures(chunk,x,y,type,dir,contents) VALUES(?,?,?,?,?,?) RETURNING id',
         chunk,
@@ -131,7 +137,7 @@ export class ObjectsInWorld {
       return;
     }
     const [row] = this.sql.exec('SELECT * FROM fixtures WHERE id=?', id);
-    if (!row || !w.canUse(p, row.x, row.y)) return;
+    if (!row || !this.canUse(p, row)) return;
     const { type, chunk, x, y } = row;
     if (kind === 'WorldItemRemove') {
       if (
@@ -141,6 +147,15 @@ export class ObjectsInWorld {
         return p.notice('Empty this chest first.');
       for (const other of w.online) if (other.chest === id) other.chest = null;
       this.sql.exec('DELETE FROM fixtures WHERE id=?', id);
+      if (beds.has(type)) {
+        this.sql.exec('DELETE FROM beds WHERE bed=?', id);
+        for (const other of w.online)
+          if (other.bed === id) {
+            other.bed = null;
+            if (other.respawn) other.respawn = w.spawn;
+            other.send('PlayerPosInitial', w.spawn);
+          }
+      }
       w.broadcast(kind, { id }, null, chunk);
       w.life.drop(x, y, type);
       return;
@@ -191,7 +206,7 @@ export class ObjectsInWorld {
     if (kind === 'ChestMoveItem')
       Object.assign(packet, { src_pos: d.src_pos, dest_pos: d.dest_pos });
     for (const other of w.online)
-      if (other !== p && other.chest === id && w.canUse(other, x, y))
+      if (other !== p && other.chest === id && this.canUse(other, row))
         other.send(kind, packet);
   }
 }

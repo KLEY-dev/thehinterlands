@@ -335,3 +335,8 @@ for name, fields in {
     tag, data = str(codec.encode(writer, packet)).split("\n", 1)
     assert tag == name and json.loads(data) == fields, (name, data)
 print("outbound action fields passed")
+
+# Two copies of the original combat routines, with independent local players.
+from combat import exercise
+
+exercise(first, second, codec)

@@ -450,6 +450,7 @@ export class Life {
       if (now >= d.ready) {
         const target = players.find(
           (p) =>
+            !p.dead &&
             Math.abs(deltaX(p.profile.x, b.x)) <= 90 &&
             Math.abs(p.profile.y + 20 - b.y) <= 105,
         );

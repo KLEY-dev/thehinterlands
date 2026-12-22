@@ -1,7 +1,6 @@
-import { item, validItem, NOTHING } from './objects.js';
-import { distance } from './terrain.js';
+import { beds, validItem, NOTHING } from './objects.js';
+import { hit, died, projectile } from './combat.js';
 const signed = (n, max = 128) => Number.isInteger(n) && n >= -max && n < max;
-const nearby = (a, b, limit) => distance(a, b) <= limit;
 // Slots are PlayerNew.ARMOR_* (not the item asset's category numbers).
 const equips = {
   0: 'head',
@@ -51,94 +50,35 @@ export function action(world, p, kind, d) {
     }
     case 'PlayerStats': {
       const { breath, health, hunger } = d;
-      if (signed(breath) && signed(hunger) && signed(health, 32768))
-        world.broadcast(kind, { id, breath, health, hunger }, p);
-      break;
-    }
-    case 'PlayerBuff':
-      if (signed(d.type) && d.type <= -121)
-        world.broadcast(kind, { char_id: id, type: d.type }, p);
-      break;
-    case 'PlayerDied': {
-      if (!signed(d.cause_of_death) || d.cause_of_death > -122) return;
-      world.broadcast(
-        kind,
-        {
-          id,
-          cause_of_death: d.cause_of_death,
-          id_damager: p.lastAttacker ?? 0,
-        },
-        p,
-      );
-      p.lastAttacker = null;
-      const [bed] = world.sql.exec(
-        'SELECT x,y FROM fixtures WHERE id=?',
-        p.bed ?? -1,
-      );
-      p.respawn = bed ?? world.spawn;
-      break;
-    }
-    case 'PlayerPushed':
-    case 'PlayerPVPDamage': {
-      const target = world.online.find((o) => o.id === d.id);
-      if (!target || target === p || !nearby(target.profile, profile, 800))
-        return;
-      if (kind === 'PlayerPushed') {
-        if (signed(d.pushed_x))
-          target.send(kind, { id: d.id, pushed_x: d.pushed_x });
-      } else if (
-        profile.team !== 1 &&
-        target.profile.team !== 1 &&
-        (!profile.team || profile.team !== target.profile.team) &&
-        signed(d.damage, 32768) &&
-        d.damage > 0 &&
-        signed(d.dir)
-      ) {
-        target.lastAttacker = id;
-        target.send(kind, {
-          id: d.id,
-          damage: d.damage,
-          dir: d.dir,
-          id_damager: id,
-        });
+      if (signed(breath) && signed(hunger) && signed(health, 32768)) {
+        // Damage() sends stats before clamping a lethal hit to zero.
+        p.stats = { id, breath, health: Math.max(0, health), hunger };
+        if (health > 0) p.dead = false;
+        world.broadcast(kind, p.stats, p);
       }
       break;
     }
-    case 'ProjectileSpawn': {
-      const { x, y, angle, type, power } = d;
-      if (
-        !signed(d.id, 32768) ||
-        !signed(angle, 32768) ||
-        !signed(power) ||
-        !Number.isInteger(x) ||
-        !Number.isInteger(y) ||
-        !nearby(d, profile, 300) ||
-        ![item(118), item(119), item(130)].includes(type)
-      )
-        return;
-      world.broadcast(
-        kind,
-        { owner_id: id, id: d.id, x, y, type, angle, power },
-        p,
-      );
+    case 'PlayerBuff':
+      if (signed(d.type) && d.type <= -121) {
+        if (d.type === -122 || d.type === -121) profile.wings_equipped = d.type;
+        world.broadcast(kind, { char_id: id, type: d.type }, p);
+      }
       break;
-    }
+    case 'PlayerDied':
+      return died(world, p, d);
+    case 'PlayerPushed':
+    case 'PlayerPVPDamage':
+      return hit(world, p, kind, d);
+    case 'ProjectileSpawn':
     case 'ProjectileRemove':
-      if (signed(d.id, 32768))
-        world.broadcast(kind, { owner_id: id, id: d.id }, p);
-      break;
+      return projectile(world, p, kind, d);
     case 'SpawnSet': {
       if (!Number.isSafeInteger(d.bed_id)) return;
       const [bed] = world.sql.exec(
         'SELECT x,y,type FROM fixtures WHERE id=?',
         d.bed_id,
       );
-      if (
-        !bed ||
-        ![59, 100, 101, 102, 103].map(item).includes(bed.type) ||
-        !world.canUse(p, bed.x, bed.y)
-      )
-        return;
+      if (!bed || !beds.has(bed.type) || !world.canUse(p, bed.x, bed.y)) return;
       p.bed = d.bed_id;
       world.sql.exec('INSERT OR REPLACE INTO beds VALUES(?,?)', p.key, p.bed);
       p.send('PlayerPosInitial', { x: bed.x, y: bed.y });

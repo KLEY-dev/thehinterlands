@@ -624,3 +624,346 @@ test('host size, HP, depth, loot, animal products and fish damage', async (t) =>
   world.tick(Date.now() + 31000);
   assert.ok([...world.life.mobs.values()].every((m) => !m.sheared));
 });
+
+// Use a message sent after the operation as a FIFO barrier. Absence checks
+// don't rely on sleeps or waiting for a timeout on the receiving WebSocket.
+async function barrier(sender, ...receivers) {
+  const marker = `sync ${++sequence}`;
+  sender.send('NetText2', { text: marker });
+  for (const peer of receivers)
+    await peer.wait('NetText2', (m) => m.text === marker);
+}
+let sequence = 0;
+const has = (peer, kind) => peer.messages.some(([k]) => k === kind);
+const attack = (from, to, damage = 25) =>
+  from.send('PlayerPVPDamage', { id: to.id, id_damager: 99, dir: 1, damage });
+
+test('workerd: targeted PvP, contact, chat privacy and late-join gear/pose/stats', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const a = await login(mf, pair(), 'Archer'),
+    b = await login(mf, pair(), 'Knight');
+  const pose = {
+    UI_open_type: 0,
+    blink_on: true,
+    chat_open: false,
+    curr_anim: 1,
+    curr_anim_track2: 2,
+    shield_size: 75,
+    shooting_angle: -45,
+  };
+  const stats = { health: 82, breath: 80, hunger: 60 };
+  a.send('PlayerUpdateUDP', { ...spawn, dir: -1, id_player: 99 });
+  a.send('PlayerUpdateTCP', { ...pose, id_player: 99 });
+  a.send('PlayerStats', { ...stats, id: 99 });
+  a.send('PlayerBuff', { type: -122, char_id: 99 });
+  a.send('ItemHeldChanged', {
+    player_id: 99,
+    armor_pos: 10,
+    item_held: -32768 + 117,
+  });
+  assert.deepEqual(await b.wait('PlayerBuff'), { type: -122, char_id: a.id });
+  assert.equal((await b.wait('ItemHeldChanged')).player_id, a.id);
+  const c = await login(mf, pair(), 'Observer');
+  const player = await c.wait('PlayerInitial', (m) => m.id === a.id);
+  assert.equal(player.wings_equipped, -122);
+  assert.equal(player.mainhand_equipped, -32768 + 117);
+  for (const peer of [b, c]) {
+    assert.deepEqual(await peer.wait('PlayerUpdateUDP'), {
+      ...spawn,
+      dir: -1,
+      id_player: a.id,
+    });
+    assert.deepEqual(await peer.wait('PlayerUpdateTCP'), {
+      ...pose,
+      id_player: a.id,
+    });
+    assert.deepEqual(await peer.wait('PlayerStats'), { ...stats, id: a.id });
+  }
+  a.send('NetTextPM', {
+    id: c.id,
+    ids_recepients: [b.id, b.id, 99],
+    text: 'private',
+  });
+  a.send('PlayerPushed', { id: b.id, pushed_x: 6 });
+  attack(a, b);
+  attack(a, a);
+  attack(a, b, -1);
+  await barrier(a, b, c);
+  assert.deepEqual(await b.wait('NetTextPM'), {
+    id: a.id,
+    ids_recepients: [b.id],
+    text: 'private',
+  });
+  assert.deepEqual(await b.wait('PlayerPushed'), { id: b.id, pushed_x: 6 });
+  assert.deepEqual(await b.wait('PlayerPVPDamage'), {
+    id: b.id,
+    id_damager: a.id,
+    dir: 1,
+    damage: 25,
+  });
+  for (const peer of [a, b, c])
+    for (const kind of ['NetTextPM', 'PlayerPushed', 'PlayerPVPDamage'])
+      assert.ok(!has(peer, kind));
+  b.send('PlayerTeamChange', { new_team: 1 });
+  await a.wait('PlayerTeamChange', (m) => m.id === b.id && m.new_team === 1);
+  attack(a, b);
+  attack(b, a);
+  await barrier(a, b);
+  await barrier(b, a);
+  assert.ok(!has(a, 'PlayerPVPDamage') && !has(b, 'PlayerPVPDamage'));
+  a.send('PlayerTeamChange', { new_team: 2 });
+  await b.wait('PlayerTeamChange', (m) => m.id === a.id && m.new_team === 2);
+  b.send('PlayerTeamChange', { new_team: 2 });
+  await a.wait('NetText2', (m) => m.text.includes('/accept Knight'));
+  a.send('NetText2', { text: '/accept Knight' });
+  await b.wait('PlayerTeamChange', (m) => m.id === b.id && m.new_team === 2);
+  attack(a, b);
+  await barrier(a, b);
+  assert.ok(!has(b, 'PlayerPVPDamage'));
+  c.send('PlayerTeamChange', { new_team: 4 });
+  await a.wait('PlayerTeamChange', (m) => m.id === c.id && m.new_team === 4);
+  attack(a, c);
+  assert.equal((await c.wait('PlayerPVPDamage')).id_damager, a.id);
+  for (const peer of [a, b, c]) peer.socket.close();
+});
+
+test('workerd: concurrent hits, kill attribution, duplicate death, revival and ID reuse', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const a = await login(mf, pair(), 'A'),
+    b = await login(mf, pair(), 'B'),
+    c = await login(mf, pair(), 'C');
+  attack(a, b);
+  await b.wait('PlayerPVPDamage');
+  attack(c, b);
+  await b.wait('PlayerPVPDamage');
+  // The second hit arrived after the first one killed B. The victim reports A.
+  const death = { id: 99, cause_of_death: -126, id_damager: a.id };
+  b.send('PlayerStats', { id: 99, health: -3, hunger: 80, breath: 50 });
+  b.send('PlayerDied', death);
+  b.send('PlayerDied', death);
+  attack(b, a);
+  await barrier(b, a, c);
+  for (const peer of [a, c]) {
+    assert.equal((await peer.wait('PlayerStats')).health, 0);
+    assert.deepEqual(await peer.wait('PlayerDied'), { ...death, id: b.id });
+    assert.ok(!has(peer, 'PlayerDied') && !has(peer, 'PlayerPVPDamage'));
+  }
+  assert.ok(!has(b, 'PlayerDied'));
+  const d = await login(mf, pair(), 'D');
+  assert.equal((await d.wait('PlayerInitial', (m) => m.id === a.id)).kills, 1);
+  assert.equal((await d.wait('PlayerInitial', (m) => m.id === c.id)).kills, 0);
+  assert.equal((await d.wait('PlayerInitial', (m) => m.id === b.id)).deaths, 1);
+  b.send('PlayerStats', { health: 100, hunger: 80, breath: 100 });
+  await a.wait('PlayerStats', (m) => m.health === 100);
+  attack(a, b);
+  await b.wait('PlayerPVPDamage');
+  a.socket.close();
+  await b.wait('PlayerDisconnect', (m) => m.player_id === a.id);
+  const replacement = await login(mf, pair(), 'New');
+  assert.equal(replacement.id, a.id);
+  b.send('PlayerDied', death);
+  assert.equal((await replacement.wait('PlayerDied')).id_damager, 0);
+  for (const peer of [b, c, d, replacement]) peer.socket.close();
+});
+
+test('workerd: ranged hits require matching shots, scoped to shooter, consumed and removed', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const a = await login(mf, pair(), 'Shooter'),
+    b = await login(mf, pair(), 'Target');
+  for (const dx of [500, 1000])
+    b.send('PlayerUpdateUDP', { x: spawn.x + dx, y: spawn.y, dir: -1 });
+  await a.wait('PlayerUpdateUDP', (m) => m.x === spawn.x + 1000);
+  const shot = {
+    x: 9012,
+    y: 18924,
+    id: -10,
+    angle: 0,
+    power: 127,
+    type: -32768 + 118,
+  };
+  attack(a, b, 10);
+  a.send('ProjectileSpawn', { ...shot, type: -32767 });
+  a.send('PlayerPushed', { id: b.id, pushed_x: 6 });
+  await barrier(a, b);
+  for (const k of ['PlayerPVPDamage', 'ProjectileSpawn', 'PlayerPushed'])
+    assert.ok(!has(b, k));
+  for (const [offset, damage] of [
+    [118, 10],
+    [119, 20],
+    [130, 40],
+  ]) {
+    const data = { ...shot, type: -32768 + offset };
+    a.send('ProjectileSpawn', { ...data, owner_id: b.id });
+    assert.deepEqual(await b.wait('ProjectileSpawn'), {
+      ...data,
+      owner_id: a.id,
+    });
+    b.send('ProjectileRemove', { id: shot.id, owner_id: a.id });
+    await barrier(b, a);
+    assert.ok(!has(a, 'ProjectileRemove'));
+    attack(a, b, damage + 1);
+    attack(a, b, damage);
+    attack(a, b, damage);
+    a.send('ProjectileRemove', { owner_id: b.id, id: shot.id });
+    assert.deepEqual(await b.wait('ProjectileRemove'), {
+      owner_id: a.id,
+      id: shot.id,
+    });
+    assert.equal((await b.wait('PlayerPVPDamage')).damage, damage);
+    assert.ok(!has(b, 'PlayerPVPDamage'));
+  }
+  a.send('ProjectileSpawn', shot);
+  await b.wait('ProjectileSpawn');
+  a.socket.close();
+  assert.equal((await b.wait('ProjectileRemove')).owner_id, a.id);
+  b.socket.close();
+});
+
+test('combat across seam, missed shot expiry and one-use long-distance bed respawn', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const other = world.connect({ send: () => {} });
+  world.receive(other, frame('Login', {}));
+  world.receive(other, frame('Login', response(pair(), 'Other', other.nonce)));
+  const bed = { x: 9024, y: 18880 };
+  send('ItemPlaceInWorld', { ...bed, type: -32768 + 59 });
+  send('SpawnSet', { bed_id: 1 });
+  assert.equal(p.bed, 1);
+  Object.assign(p.profile, { x: 8, y: 18000 });
+  Object.assign(other.profile, { x: PIXELS - 8, y: 18000 });
+  send('ProjectileSpawn', {
+    x: -8,
+    y: 18000,
+    id: 9,
+    angle: 180,
+    power: 127,
+    type: -32768 + 119,
+  });
+  world.tick(Date.now() + 11000);
+  assert.equal(p.shots.size, 0);
+  assert.ok(out.includes(frame('ProjectileRemove', { owner_id: p.id, id: 9 })));
+  world.receive(
+    other,
+    frame('PlayerPVPDamage', { id: p.id, dir: 1, damage: 20 }),
+  );
+  assert.ok(out.some((msg) => msg.startsWith('PlayerPVPDamage\n')));
+  send('PlayerDied', { cause_of_death: -126, id_damager: other.id });
+  send('PlayerUpdateUDP', { x: 4000, y: 18000 });
+  assert.equal(p.profile.x, 8);
+  send('PlayerUpdateUDP', bed);
+  assert.equal(p.profile.x, bed.x);
+  send('PlayerStats', { health: 100, hunger: 90, breath: 90 });
+  Object.assign(p.profile, { x: 8, y: 18000 });
+  send('PlayerUpdateUDP', bed);
+  assert.equal(p.profile.x, 8);
+});
+
+test('workerd: shared doors, signs, revoked access and removing someone else’s bed', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const owner = await login(mf, pair(), 'Builder'),
+    guest = await login(mf, pair(), 'Visitor');
+  const editor = (await owner.wait('PlayerInitial')).device_hashkey;
+  const claim = { x_pos: 6, y_pos: 13 };
+  owner.send('QuadOwnClaim', claim);
+  await guest.wait('OwnedQuadNetwork');
+  async function access(request_type) {
+    owner.send('QuadOwnChangeAccess', {
+      ...claim,
+      device_hashkey_user: editor,
+      request_type,
+    });
+    await guest.wait(
+      'OwnedQuadNetwork',
+      (q) => q.editors_device_hashkey.includes(editor) === (request_type === 0),
+    );
+  }
+  async function place(x, offset) {
+    owner.send('ItemPlaceInWorld', {
+      x,
+      y: 18496,
+      type: -32768 + offset,
+      dir: false,
+    });
+    return (await guest.wait('ItemPlaceInWorld', (m) => m.x === x)).id;
+  }
+  const door = await place(8960, 20),
+    sign = await place(8992, 187),
+    bed = await place(9056, 59);
+  await access(0);
+  guest.send('DoorInteract', { id: door, dir: true });
+  guest.send('SignText', { sign_id: sign, text: 'Welcome!' });
+  guest.send('SpawnSet', { bed_id: bed });
+  assert.equal((await owner.wait('DoorInteract')).open, true);
+  assert.equal((await owner.wait('SignText')).text, 'Welcome!');
+  await guest.wait('PlayerPosInitial', (m) => m.x === 9056);
+  await access(1);
+  guest.send('DoorInteract', { id: door, dir: false });
+  guest.send('SignText', { sign_id: sign, text: 'Changed' });
+  await barrier(guest, owner);
+  assert.ok(!has(owner, 'SignText') && !has(owner, 'DoorInteract'));
+  const newcomer = await login(mf, pair(), 'Viewer');
+  assert.equal((await newcomer.wait('DoorInteract')).open, true);
+  assert.equal((await newcomer.wait('SignText')).text, 'Welcome!');
+  await guest.wait('PlayerPosInitial'); // drain login position
+  owner.send('WorldItemRemove', { id: bed });
+  assert.deepEqual(await guest.wait('PlayerPosInitial'), spawn);
+  for (const p of [owner, guest, newcomer]) p.socket.close();
+});
+
+test('a dropped stack transfers once to another live player, not the dead player or both', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const received = [];
+  const recipient = world.connect({ send: (m) => received.push(m) });
+  world.receive(recipient, frame('Login', {}));
+  world.receive(
+    recipient,
+    frame('Login', response(pair(), 'Recipient', recipient.nonce)),
+  );
+  const ground = { x: 9000, y: 578 * TILE };
+  send('PlayerUpdateUDP', ground);
+  world.receive(recipient, frame('PlayerUpdateUDP', ground));
+  send('CollectableSpawn', {
+    ...ground,
+    item_type: -32765,
+    count: 7,
+    vel_init: 0,
+  });
+  assert.equal(world.life.drops.size, 1);
+  send('PlayerDied', { cause_of_death: -128, id_damager: recipient.id });
+  assert.ok(p.dead);
+  const now = Date.now();
+  world.tick(now + 600);
+  world.tick(now + 800);
+  for (const messages of [out, received]) {
+    const pickups = messages.filter((m) =>
+      m.startsWith('CollectableCollected\n'),
+    );
+    assert.equal(pickups.length, 1);
+    assert.equal(JSON.parse(pickups[0].split('\n')[1]).player_id, recipient.id);
+    assert.ok(!messages.some((m) => m.startsWith('InventoryAdd\n')));
+  }
+  assert.equal(world.life.drops.size, 0);
+});
+
+test('a cross-claim chest rechecks all four tiles after editor access changes', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  // x=263 is the last tile in column 5. The chest extends into column 6.
+  send('PlayerUpdateUDP', { x: 270 * TILE, y: 580 * TILE });
+  send('PlayerUpdateUDP', { x: 265 * TILE, y: 578 * TILE });
+  send('ItemPlaceInWorld', { x: 263 * TILE, y: 578 * TILE, type: -32708 });
+  send('ChestRequestItems', { chest_id: 1 });
+  assert.equal(p.chest, 1);
+  world.sql.exec("INSERT INTO claims VALUES(6,13,'other','Neighbor','[]')");
+  const add = { chest_id: 1, chest_pos: 0, item_num: -32767, item_count: 3 };
+  send('ChestAddItem', add);
+  send('ChestRequestItems', { chest_id: 1 });
+  assert.equal(out.filter((m) => m.startsWith('ChestSendItems\n')).length, 1);
+  world.sql.exec('UPDATE claims SET editors=?', JSON.stringify([p.key]));
+  send('ChestAddItem', add);
+  send('ChestRequestItems', { chest_id: 1 });
+  const data = JSON.parse(out.at(-1).split('\n')[1]);
+  assert.equal(data.item_count[0], 3);
+});

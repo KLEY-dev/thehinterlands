@@ -1,3 +1,4 @@
+import { cleanShots } from './combat.js';
 import { action } from './actions.js';
 import { Plants } from './plants.js';
 import { ObjectsInWorld } from './objects.js';
@@ -90,11 +91,13 @@ export class World {
   tick(now = Date.now()) {
     this.life.tick(now);
     this.plants.grow(now);
-    for (const p of this.online)
+    for (const p of this.online) {
+      cleanShots(this, p, now);
       if (now - p.lastClock >= 5000) {
         send(p, 'ServerTime', { time_mins: this.clock() });
         p.lastClock = now;
       }
+    }
   }
   canUse(p, x, y) {
     if (!Number.isSafeInteger(x)) return false;
@@ -128,6 +131,8 @@ export class World {
       notice: (text) => notice(p, text),
       id,
       loaded: new Set(),
+      shots: new Map(),
+      hits: new Map(),
       deadline: now + 60000,
       window: now,
       count: 0,
@@ -149,6 +154,8 @@ export class World {
   }
   leave(p) {
     if (!this.sessions.delete(p) || !p.profile) return;
+    cleanShots(this, p, Infinity);
+    for (const other of this.online) other.hits.delete(p.id);
     this.save(p);
     if (!this.online.length) {
       this.saveClock();
@@ -191,6 +198,7 @@ export class World {
         const { x, y } = data;
         // The Android client handles physics. Limit sudden map jumps and chunk floods.
         const dt = Math.min(4, (now - p.lastMove) / 1000);
+        if (p.respawn && now > p.respawnUntil) p.respawn = null;
         if (distance({ x, y }, p.profile) > 640 + dt * 2000) {
           if (
             !p.respawn ||
@@ -204,25 +212,23 @@ export class World {
         p.lastMove = now;
         Object.assign(p.profile, { x, y });
         this.stream(p);
-        this.broadcast(kind, { id_player: p.id, x, y, dir: byte(data.dir) }, p);
+        p.motion = { id_player: p.id, x, y, dir: byte(data.dir) };
+        this.broadcast(kind, p.motion, p);
         if (now - p.lastSave > 30000) this.save(p);
         break;
       }
       case 'PlayerUpdateTCP':
-        this.broadcast(
-          kind,
-          {
-            id_player: p.id,
-            UI_open_type: byte(data.UI_open_type),
-            blink_on: !!data.blink_on,
-            chat_open: !!data.chat_open,
-            curr_anim: byte(data.curr_anim),
-            curr_anim_track2: byte(data.curr_anim_track2),
-            shield_size: byte(data.shield_size),
-            shooting_angle: (data.shooting_angle << 16) >> 16,
-          },
-          p,
-        );
+        p.pose = {
+          id_player: p.id,
+          UI_open_type: byte(data.UI_open_type),
+          blink_on: !!data.blink_on,
+          chat_open: !!data.chat_open,
+          curr_anim: byte(data.curr_anim),
+          curr_anim_track2: byte(data.curr_anim_track2),
+          shield_size: byte(data.shield_size ?? -128),
+          shooting_angle: (data.shooting_angle << 16) >> 16,
+        };
+        this.broadcast(kind, p.pose, p);
         break;
       case 'TreeAdd':
       case 'TreeHarvest':
@@ -304,8 +310,15 @@ export class World {
     });
     for (const claim of this.sql.exec('SELECT * FROM claims'))
       this.sendClaim(claim, p);
-    for (const other of this.online)
-      if (other !== p) send(p, 'PlayerInitial', other.profile);
+    // PlayerInitial contains gear, team and score, but not current HP,
+    // facing or shield. Idle clients may not resend these until they change.
+    for (const other of this.online) {
+      if (other === p) continue;
+      send(p, 'PlayerInitial', other.profile);
+      if (other.motion) send(p, 'PlayerUpdateUDP', other.motion);
+      if (other.pose) send(p, 'PlayerUpdateTCP', other.pose);
+      if (other.stats) send(p, 'PlayerStats', other.stats);
+    }
     this.broadcast('PlayerInitial', profile, p);
     send(p, 'PlayerTeamChange', { id: p.id, new_team: profile.team });
     p.origin = pos;
