@@ -1,3 +1,4 @@
+import { frame } from './wire.js';
 import { inflateSync } from 'node:zlib';
 import { Buffer } from 'node:buffer';
 import snapshot from './vanilla.js';
@@ -49,6 +50,7 @@ export class Terrain {
     this.heights = new Int16Array(SIDE);
     this.sql = sql;
     this.chunks = new Map();
+    this.encoded = new Map();
     sql.exec(
       'CREATE TABLE IF NOT EXISTS tiles (chunk INTEGER, cell INTEGER, material INTEGER, PRIMARY KEY(chunk,cell))',
     );
@@ -109,6 +111,28 @@ export class Terrain {
       value,
     );
     this.chunk(id)[cell] = value;
+    this.encoded.delete(id);
+  }
+  packets(id) {
+    if (this.encoded.has(id)) return this.encoded.get(id);
+    const packets = [];
+    for (const fg of [false, true]) {
+      const rects = this.rectangles(id, fg);
+      for (let i = 0; i < Math.max(1, rects.length); i += 128)
+        packets.push(
+          frame('QuadWithRects', {
+            quad_min_x: id % 16,
+            quad_min_y: id >> 4,
+            is_fg: fg,
+            last_for_quad: fg && i + 128 >= rects.length,
+            rectangles: rects.slice(i, i + 128),
+          }),
+        );
+    }
+    if (this.encoded.size >= 32)
+      this.encoded.delete(this.encoded.keys().next().value);
+    this.encoded.set(id, packets);
+    return packets;
   }
   // Merge identical horizontal runs vertically, never across a leaf boundary.
   rectangles(id, fg) {
@@ -117,7 +141,7 @@ export class Terrain {
     let previous = new Map();
     for (let y = 0; y < LEAF; y++) {
       const row = new Map();
-      for (let x = 0; x < LEAF; ) {
+      for (let x = 0; x < LEAF;) {
         const start = x,
           mat = data[2 * (y * LEAF + x) + Number(fg)];
         do {

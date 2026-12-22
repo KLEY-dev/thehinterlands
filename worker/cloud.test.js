@@ -1629,28 +1629,37 @@ test('old bags regain missing wooden tools once without overwriting better tools
   assert.deepEqual(p.bag.state.gear.slice(15, 18), [24, 25, 26].map(item));
 });
 
-test('natural diamonds only occur in deep stone; saved mining and building still override generation', async (t) => {
+test('all five ores match original 0.449 height ranges and saved edits override generation', async (t) => {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   const sql = { exec: (q, ...args) => db.prepare(q).all(...args) };
   const terrain = new Terrain(sql);
-  let total = 0;
+  // Per-material [count, lowest row, highest row] measured from the pinned
+  // BiomeCreator output, not the nominal depth constants (region vs tile).
+  const ores = Array.from({ length: 5 }, () => [0, SIDE, -1]);
   for (let x = 0; x < SIDE; x++)
     for (let y = 0; y < SIDE; y++) {
-      if (terrain.get(x, y, true) !== -116) continue;
-      assert.ok(y < 246);
-      assert.equal(terrain.get(x, y, false), -125);
-      total++;
+      const band = ores[terrain.get(x, y, true) + 120];
+      if (!band) continue;
+      band[0]++;
+      band[1] = Math.min(band[1], y);
+      band[2] = Math.max(band[2], y);
     }
-  assert.equal(total, 205);
-  assert.equal(terrain.get(418, 553, true), -127);
-  assert.equal(terrain.get(418, 154, true), -116);
-  terrain.set(418, 553, true, -116);
-  terrain.set(418, 154, true, AIR);
+  assert.deepEqual(ores, [
+    [1020, 0, 554],
+    [1261, 0, 622],
+    [140, 0, 551],
+    [161, 22, 553],
+    [205, 0, 553],
+  ]);
+  assert.equal(terrain.get(418, 553, true), -116);
+  assert.equal(terrain.get(418, 154, true), -125);
+  terrain.set(418, 553, true, AIR);
+  terrain.set(418, 154, true, -116);
   const back = new Terrain(sql);
-  assert.equal(back.get(418, 553, true), -116);
-  assert.equal(back.get(418, 154, true), AIR);
+  assert.equal(back.get(418, 553, true), AIR);
+  assert.equal(back.get(418, 154, true), -116);
 });
 
 test('classic shores stream all five vanilla cacti rooted in sand', async (t) => {
@@ -1748,15 +1757,15 @@ test('knockback resolves the whole hitbox against walls and ceilings and wraps a
     y < 320 || y >= 416 || (x >= 416 && y >= 352 && y < 384);
   life.knockBack(m, 1, 0);
   assert.equal(m.state, 16);
-  life.stepHit(m, 200);
+  life.stepHit(m, 240);
   assert.equal(m.x, 416 - 70.4);
   assert.ok(m.y <= 416 - 70.4);
   life.stepHit(m, 600);
   assert.equal(m.y, 320);
-  m.x = 5;
+  m.x = 0.5;
   life.knockBack(m, -1, 600);
   life.stepHit(m, 620);
-  assert.equal(m.x, PIXELS - 16);
+  assert.equal(m.x, PIXELS - 0.5);
 });
 
 test('livestock walk with the original rectangle and fixed steps, jump at walls and graze without mining', async (t) => {
@@ -1787,7 +1796,7 @@ test('livestock walk with the original rectangle and fixed steps, jump at walls 
   life.walkStock(sheep, 0.1);
   assert.equal(sheep.walk.vx, 1.25);
   wall = true;
-  assert.equal(life.stockFits(352, 320, 2), false);
+  assert.equal(life.fits(352, 320, sheep.walk), false);
   for (let i = 0; i < 30 && !sheep.walk.wall; i++) life.walkStock(sheep, 0.02);
   assert.equal(sheep.x, 416 - 70.4);
   life.walkStock(sheep, 0.02);
@@ -1889,3 +1898,175 @@ test(
     legacy.socket.close();
   },
 );
+
+test('workerd: 12 signed players per world, reject the 13th and reuse vacated IDs', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const peers = [];
+  for (let i = 1; i <= 12; i++) {
+    const p = await login(mf, pair(), 'Miner' + i);
+    assert.equal(p.id, i);
+    peers.push(p);
+  }
+  const status = await (
+    await mf.dispatchFetch('https://example.test/health')
+  ).json();
+  assert.equal(status.capacity, 12);
+  assert.equal(status.online, 12);
+  const full = await mf.dispatchFetch(endpoint, {
+    headers: {
+      Upgrade: 'websocket',
+      'X-World-Password': 'private',
+      'X-Hinterlands-Protocol': '4',
+    },
+  });
+  assert.equal(full.status, 503);
+  peers[9].socket.close();
+  await peers[0].wait('PlayerDisconnect', (d) => d.player_id === 10);
+  peers[9] = await login(mf, pair(), 'NewMiner');
+  assert.equal(peers[9].id, 10);
+  for (const p of peers) p.socket.close();
+});
+
+test('NPCs move, stop their walk animation at rest and sync live coordinates on join', async (t) => {
+  const { world, p, out } = await localGame(t);
+  const life = world.life;
+  const [npc] = life.villagers();
+  const x = npc.x;
+  out.length = 0;
+  world.tick(1000);
+  assert.ok(npc.x > x);
+  const updates = (k) =>
+    out
+      .filter((m) => m.startsWith(k + '\n'))
+      .map((m) => JSON.parse(m.split('\n')[1]));
+  assert.equal(updates('NPCUpdateUDP').find((d) => d.id === npc.id).x, npc.x);
+  assert.ok(updates('NPCUpdateTCP').find((d) => d.id_npc === npc.id).vel_x > 0);
+  npc.walk.turn = 0;
+  world.tick(1100);
+  assert.equal(npc.walk.vx, 0);
+  assert.equal(
+    updates('NPCUpdateTCP')
+      .filter((d) => d.id_npc === npc.id)
+      .at(-1).vel_x,
+    0,
+  );
+  const stopped = npc.x;
+  world.tick(1200);
+  assert.equal(npc.x, stopped);
+  out.length = 0;
+  life.sendVillagers(p);
+  assert.deepEqual(updates('NPCInitial')[0], {
+    id: npc.id,
+    x: stopped,
+    y: npc.y,
+  });
+  assert.equal(updates('NPCUpdateUDP')[0].x, stopped);
+});
+
+test('injured livestock leave sneak, run at the full APK cap and never pause to graze', async (t) => {
+  const {
+    world: { life },
+  } = await localGame(t);
+  life.solid = (_, y) => y < 320;
+  for (const type of [-128, -127, -126]) {
+    const m = {
+      x: 320,
+      y: 320,
+      vy: 0,
+      group: 'LiveStock',
+      type,
+      dir: -1,
+      size: 2,
+      health: 99,
+    };
+    life.knockBack(m, 1, 0);
+    assert.equal(m.hit.vx, 42);
+    for (const [now, speed] of [
+      [20, 1],
+      [40, 2],
+      [60, 2.5],
+    ]) {
+      life.stepHit(m, now);
+      assert.equal(m.hit.vx, speed);
+    }
+    life.stepHit(m, 400);
+    const x = m.x;
+    life.stepHit(m, 500);
+    assert.ok(m.x > x);
+    life.walkStock(m, 0.1);
+    assert.equal(m.walk.vx, 2.5);
+    const start = m.x;
+    life.walkStock(m, 0.4);
+    assert.ok(Math.abs(m.x - start - 50) < 1e-6);
+    assert.equal(m.state, 1);
+  }
+});
+
+test('tar reach follows facing direction, including the seam; enemy bodies cannot pass through walls', async (t) => {
+  const { mobBox, tarInReach } = await import('./life.js');
+  const {
+    world: { life },
+  } = await localGame(t);
+  for (const size of [1, 2, 3]) {
+    const width = size * 32 * 1.1;
+    for (const type of [-32768, -32766, -32765])
+      assert.deepEqual(mobBox(type, size), { width, height: width * 0.8 });
+    assert.deepEqual(mobBox(-32767, size), { width: width / 2, height: width });
+    const m = { x: PIXELS - 16, y: 320, dir: 1, size };
+    const player = { x: width - 16 + 2, y: 320 };
+    assert.ok(tarInReach(m, player));
+    m.dir = -1;
+    assert.ok(!tarInReach(m, player));
+    assert.ok(!tarInReach(m, { x: m.x, y: m.y + width * 1.2 + 1 }));
+  }
+  life.solid = (x, y) => y < 320 || (x >= 416 && y >= 352 && y < 384);
+  const m = {
+    type: -32766,
+    x: 320,
+    y: 320,
+    vy: 0,
+    dir: 1,
+    size: 2,
+    health: 180,
+    state: 0,
+  };
+  life.moveMob(m, [], 0.02);
+  m.walk.decision = 0;
+  life.moveMob(m, [{ x: 500, y: 320 }], 0.4);
+  assert.equal(m.x, 416 - 70.4);
+  assert.equal(m.walk.wall, true);
+  assert.equal(m.walk.height, 70.4 * 0.8);
+});
+
+test('unchanged terrain packets are shared and edits invalidate only their own leaf', async (t) => {
+  const {
+    world: { terrain },
+  } = await localGame(t);
+  const first = terrain.packets(0),
+    second = terrain.packets(1);
+  assert.equal(terrain.packets(0), first);
+  terrain.set(0, 0, true, terrain.get(0, 0, true) === AIR ? -125 : AIR);
+  assert.notDeepEqual(terrain.packets(0), first);
+  assert.equal(terrain.packets(1), second);
+});
+
+test('position fanout skips distant players and resyncs even a stationary mob on re-entry', async (t) => {
+  const { world, p, out } = await localGame(t);
+  const mob = { x: PIXELS - 16, y: 320, dir: 1 };
+  const update = (changed) =>
+    world.life.motion([p], mob, 'EnemyUpdateUDP', { id_entity: 42 }, changed);
+  Object.assign(p.profile, { x: 5, y: 320 });
+  out.length = 0;
+  update(true);
+  update(false);
+  assert.equal(out.length, 1);
+  p.profile.x = PIXELS / 2;
+  mob.x = PIXELS - 32;
+  update(true);
+  assert.equal(out.length, 1);
+  p.profile.x = 5;
+  update(false);
+  assert.equal(out.length, 2);
+  assert.equal(JSON.parse(out[1].split('\n')[1]).x, mob.x);
+});

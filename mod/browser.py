@@ -1,4 +1,6 @@
-"""Add a local bookmark to the native server browser and smooth cloud animals."""
+"""Add a local bookmark to the native server browser and smooth Cloud creatures."""
+
+import re
 
 
 def install(root, aliases, expand, replace):
@@ -181,8 +183,6 @@ def smooth(root, kind, expand, replace):
 """)
     path.write_text(text)
     for name in ([kind, "EnemyTar", "EnemyBat"] if kind == "Enemy" else [kind]):
-        import re
-
         path = root / ("entities/mobs/" + name + ".smali")
         owner = "Lcom/ackmi/the_hinterlands/entities/mobs/" + name + ";"
 

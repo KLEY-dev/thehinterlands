@@ -372,6 +372,8 @@ assert packets["LiveStockSpawned"].size == 2
 assert packets["LiveStockUpdateTCP"].health == 100
 assert packets["LiveStockSpawned"].type in (-128, -127, -126)
 assert packets["NPCInitial"].id == -126
+assert packets["NPCUpdateTCP"].id_npc == -126 and packets["NPCUpdateTCP"].vel_x > 0
+assert packets["NPCUpdateUDP"].x > packets["NPCInitial"].x
 assert packets["BugSpawned"].type in (-128, -127)
 for kind in ["TreeRemove", "ItemPlaceInWorld", "CollectableSpawn"]:
     assert str(codec.encode(writer, packets[kind])).startswith(kind + "\n")

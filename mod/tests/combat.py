@@ -181,7 +181,8 @@ def exercise(first, second, codec, assets):
         print(
             "JVM PvP: private message, projectile, respawn, pushes, shield, invincibility, block, armor, damage, HP, death and scores passed"
         )
-        [(to, kind, packet)] = exchange(0)
+        [(to, kind, packet), (_, position, loc)] = exchange(0)
+        assert position == "EnemyUpdateUDP" and loc.x == 9000 and loc.y == 578 * 32
         assert (to, kind, packet.state) == (2, "EnemyUpdateTCP", 8)
         mob = C(g + "entities.mobs.EnemyTar")()
         packet.UpdateEntity(mob)
@@ -211,7 +212,8 @@ def exercise(first, second, codec, assets):
         mob.Damage(1, j.JByte(1), 0, 0)
         assert mob.vel.x == 28 and mob.vel.y == 7
         print("APK Enemy.Damage -> Worker hit state and knockback step passed")
-        [(_, _, packet)] = exchange(0)
+        [(_, _, packet), (_, position, _)] = exchange(0)
+        assert position == "EnemyUpdateUDP"
         packet.UpdateEntity(mob)
         mob.ANIM_ATTACKING = 1
         mob.selectAttack(0, 0, victim)

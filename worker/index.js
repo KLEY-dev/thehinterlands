@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
-import { World } from './world.js';
+import { CAPACITY, World } from './world.js';
 
 export default {
   fetch(request, env) {
@@ -58,10 +58,7 @@ export class HinterlandsWorld extends DurableObject {
   fetch(request) {
     const url = new URL(request.url);
     const legacy = url.searchParams.get('world') === 'legacy';
-    this.world ??= new World(this.sql, legacy);
-    if (url.pathname === '/admin/restart' && request.method === 'POST')
-      return this.restart(legacy);
-    if (url.pathname !== '/play')
+    if (url.pathname !== '/play' && url.pathname !== '/admin/restart')
       return Response.json(
         {
           game: 'The HinterLands',
@@ -69,18 +66,21 @@ export class HinterlandsWorld extends DurableObject {
           inventory: 'world-account-character',
           deathDrops: true,
           world: legacy ? 'legacy' : 'classic',
-          online: this.world.online.length,
-          capacity: 8,
+          online: this.world?.online.length ?? 0,
+          capacity: CAPACITY,
           endpoint: `wss://${url.host}/play${legacy ? '?world=legacy' : ''}`,
           passwordRequired: !!this.env.WORLD_PASSWORD,
         },
         { headers: { 'Cache-Control': 'no-store' } },
       );
+    this.world ??= new World(this.sql, legacy);
+    if (url.pathname === '/admin/restart' && request.method === 'POST')
+      return this.restart(legacy);
     if (request.headers.get('X-Hinterlands-Protocol') !== '4')
       return new Response('Update Hinterlands.apk for world inventories', {
         status: 426,
       });
-    if (this.world.sessions.size >= 8)
+    if (this.world.sessions.size >= CAPACITY)
       return new Response('World full', { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
@@ -114,7 +114,7 @@ export class HinterlandsWorld extends DurableObject {
         world.receive(session, event.data);
         if (session.profile) {
           clearTimeout(timeout);
-          this.timer ??= setInterval(() => world.tick(), 100);
+          this.timer ??= setInterval(() => world.tick(), 50);
         }
       } catch (error) {
         console.warn('World message rejected', error.name);

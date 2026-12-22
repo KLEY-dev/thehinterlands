@@ -52,7 +52,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       vy: 0,
       hitAt: 0,
     });
-    world.tick();
+    world.tick((world.life.last || Date.now()) + 50);
   }
   for (const frame of frames) {
     const p = peers[id - 1];

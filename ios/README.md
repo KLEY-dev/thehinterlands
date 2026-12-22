@@ -1,6 +1,6 @@
 # HinterLands Cloud — eksperymentalny port iOS
 
-Wersja testowa 107 została skompilowana dla iPhoneOS ARM64 (SDK 18.5, RoboVM 2.3.27). Sprawdzono strukturę IPA, typ programu i zgodność wszystkich 106 plików zasobów z APK. Nie testowano uruchomienia na iPhonie. IPA wymaga podpisania. Projekt nie wysyła plików do App Store ani TestFlight.
+Wersja testowa 108 została skompilowana dla iPhoneOS ARM64 (SDK 18.5, RoboVM 2.3.27). Sprawdzono strukturę IPA, typ programu i zgodność wszystkich 106 plików zasobów z APK. Nie testowano uruchomienia na iPhonie. IPA wymaga podpisania. Projekt nie wysyła plików do App Store ani TestFlight.
 
 ## Paczka dla Maca
 

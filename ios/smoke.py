@@ -80,6 +80,54 @@ for name, args, expected in [
     mob = C(g + "entities.mobs." + name)(*args)
     assert (round(mob.width, 1), round(mob.height, 1), mob.health) == expected
     print(name, expected)
+# Run the shipping constructors with only drop-item lookup stubbed. Compare
+# the Worker's body rectangles and HP to the original Java implementations.
+eam = C(g + "externalfiles.ExternalAssetManager")()
+eam.items_hash_by_name = C("java.util.HashMap")()
+for k in ["tar", "tar_mud", "tar_stone", "bat_wing"]:
+    eam.items_hash_by_name.put(k, C(g + "externalfiles.Items$Item_2015_30_04")())
+boxes = json.loads(
+    subprocess.check_output(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            """
+import {mobBox, healthFor} from './worker/life.js';
+const result=[];
+for(let type=-32768;type<=-32765;type++) for(let size=1;size<=3;size++)
+    result.push({type,size,...mobBox(type,size),health:healthFor(type,size)});
+console.log(JSON.stringify(result));
+""",
+        ],
+        cwd=ROOT,
+    )
+)
+for box in boxes:
+    bat = box["type"] == -32767
+    name = "EnemyBat" if bat else "EnemyTar"
+    mob = C(g + "entities.mobs." + name)(1.0, 2.0, 1, box["size"], box["type"], eam)
+    assert (
+        abs(mob.width - box["width"]) < 0.001
+        and abs(mob.height - box["height"]) < 0.001
+    )
+    assert mob.health == box["health"] and mob.VelMoveMax() == (2.5 if bat else 2)
+    update = C(n + "RegisterClassesForKryo$EnemyUpdateUDP")()
+    update.x, update.y = 5, 7
+    mob.cloudMove(update)
+    update.UpdateEntity(mob)
+    assert 1 <= mob.renderx() <= 5 and mob.x == 5 and mob.y == 7
+for typ in [-128, -127, -126]:
+    animal = C(g + "entities.mobs.LiveStock")(1.0, 2.0, 1, 2, typ)
+    assert animal.VelMoveMax() == 2.5 and animal.sneaking
+    animal.collision_B = j.JBoolean(True)
+    animal.Damage(1, j.JByte(1), 0, 0)
+    assert not animal.sneaking and (animal.vel.x, animal.vel.y) == (42, 7)
+    for speed in [1, 2, 2.5]:
+        animal.ProcessInput(None)
+        assert animal.vel.x == speed
+        animal.collision_B = j.JBoolean(False)
+print("12 enemy body/HP comparisons and three livestock flee checks passed")
 initial = C(n + "RegisterClassesForKryo$PlayerInitial")()
 initial.name = "Miner"
 initial.colors_customization = j.JArray(j.JInt)([123] * 7)
