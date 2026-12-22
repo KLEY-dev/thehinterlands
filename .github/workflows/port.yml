@@ -1,16 +1,17 @@
 name: Compile original game for browsers
 on:
   push:
-    branches: ['arena/f5da637d-thehinterlands']
-    paths: ['browser/port/**', '.github/workflows/port.yml']
+    paths: ['browser/port/src/**', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
 permissions:
-  contents: write
+  contents: read
 jobs:
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -60,20 +61,12 @@ jobs:
         run: |
           java -cp browser/port/build/classes/java/main:browser/port/build/portable/game.jar:browser/port/build/portable/test-api.jar port.Parity | grep "^HinterLands: physics" > browser/port/build/reference.txt
       - run: node browser/port/check.mjs
+      - run: python3 browser/port/runtime.py pack
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: success()
         with:
           name: browser-port
           path: |
-            browser/port/build/dist
+            browser/port/runtime.zip
             menu.png
             world.png
-      - name: Collect browser runtime for local compatibility checks
-        if: always() && hashFiles('browser/port/build/dist/webapp/game.js') != ''
-        run: |
-          python3 browser/port/runtime.py pack
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add browser/port/runtime.zip
-          git commit -m 'Collect generated TeaVM runtime without duplicate Android assets'
-          git push origin arena/f5da637d-thehinterlands

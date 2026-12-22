@@ -6,9 +6,15 @@
 
 **Cloud-4 v108 — HinterLands Cloud** is a side-by-side test build (`com.ackmi.hinterlands_cloud`) with the same signing certificate as v106. Update v106 or v107 in place. **Keep v105 installed.** The new app uses separate private saves and a separate Android Keystore. To keep your character, claims and server inventory, make a verified backup in v105 and restore it in HinterLands Cloud **before playing**. Without a restore, the same name will be a different account. Deploy the matching Worker for the 12-player cap and updated movement. Install v108 for NPC animation, enemy smoothing and warm latency measurement. No world reset is required.
 
-## Launch the APK in a desktop browser (experimental)
+## Browser port (experimental, offline)
 
-Open [the launcher](https://thehinterlands.enclave-empire.workers.dev/play) after deploying this Worker, or use `npm run dev` and visit `/play`. **Launch emulator** opens [Vetro](https://github.com/1vcian/Vetro) in a top-level tab, so browser storage and WebAssembly threads do not depend on a third-party iframe. This runs a virtual Android 15 tablet on the PC, not a remote streamed session or a JavaScript version of the game. Select **Play** inside the APK's own launcher. Mouse clicks and drags act as touches.
+Open `/play` → **Launch browser preview** or go directly to `/native/` after deploying. This is a TeaVM build of the extracted Java game, not an emulator or a separate implementation of gameplay. The APK's own `Game.render`, screens, input, sprite batches and world generation run on the browser libGDX backend. Desktop WebGL is recommended. The first launch builds the menu world locally and may pause for several seconds. Treat saves as temporary: the virtual filesystem is not persistent across reloads. Multiplayer, Android backup/restore and LAN are not available in the browser build, even though the original menus are present. Don't use this build for an existing save.
+
+`npm run dev` and the Wrangler deploy build use Python 3 to unpack the checked-in compiled runtime and original APK resources. [Build and test details](browser/port/README.md). Native Android and iOS releases are separate.
+
+### Android emulator fallback
+
+Open [the launcher](https://thehinterlands.enclave-empire.workers.dev/play) after deploying this Worker, or use `npm run dev` and visit `/play`. **Android emulator fallback → Launch emulator** opens [Vetro](https://github.com/1vcian/Vetro) in a top-level tab, so browser storage and WebAssembly threads do not depend on a third-party iframe. This runs a virtual Android 15 tablet on the PC, not a remote streamed session or a JavaScript version of the game. Select **Play** inside the APK's own launcher. Mouse clicks and drags act as touches.
 
 - Chrome or Edge is recommended. Firefox defaults to **Single-core compatibility mode** (`cpus=1`), which avoids Vetro’s parallel core worker failure (`vetro.mjs:1585:24` in build `322dba121799`). If Android stops, close its tab and launch again with this option checked. This can be slower. It does not clear storage.
 - Use a normal (not private) window, WebGL 2, at least 8 GB RAM, and several GB of free storage. The Android image and its cache can exceed the private-mode quota, causing an Android disk I/O error or `pm: inaccessible or not found`. The first visit downloads roughly 0.9 GB and can take minutes. Phone browsers are unsupported. The page does not begin that download before you click.

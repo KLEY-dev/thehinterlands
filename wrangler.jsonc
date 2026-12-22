@@ -5,6 +5,7 @@
   "compatibility_date": "2026-03-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  "build": {"command": "python3 browser/port/runtime.py install", "watch_dir": "browser/port"},
   "assets": {"directory":"browser/site", "binding":"ASSETS", "run_worker_first":true},
   "durable_objects": {"bindings": [{"name":"WORLDS", "class_name":"HinterlandsWorld"}]},
   "migrations": [{"tag":"v1", "new_sqlite_classes":["HinterlandsWorld"]}]

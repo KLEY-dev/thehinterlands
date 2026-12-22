@@ -16,7 +16,7 @@ python3 browser/port/runtime.py pack
 python3 browser/port/runtime.py install
 ```
 
-The check needs desktop Chrome. It compares 12 livestock damage cases (three species, two directions, grounded or airborne) against the original JVM classes using the raw float bits for dimensions and velocities. It then launches the actual game and waits for its `LoadingScreen` to construct `AllMenus`. This is a startup regression check, **not** a full gameplay test.
+The check needs desktop Chrome. It compares 12 livestock damage cases (three species, two directions, grounded or airborne) against the original JVM classes using the raw float bits for dimensions and velocities. It then launches the actual game and waits for its `LoadingScreen` to construct `AllMenus`. It clicks through single player, creates a character and a world, then drags the original on-screen joystick and requires a change in the character’s world X coordinate. This does not test every mechanic. CI publishes a runtime archive and screenshots for inspection; it never deploys or updates the checked-in bundle.
 
 ## Port boundaries
 

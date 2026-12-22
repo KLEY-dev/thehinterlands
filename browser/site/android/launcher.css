@@ -45,7 +45,7 @@ footer,
 .badge,
 #help,
 .needs,
-#start {
+#native {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -115,8 +115,8 @@ img {
   padding: 23px;
   border-radius: 18px;
 }
-#start {
-  font-size: 24px;
+#native {
+  font-size: 22px;
   color: #38200d;
   letter-spacing: -0.4px;
   font-weight: 800;
@@ -131,10 +131,10 @@ img {
   border-radius: 10px;
   padding: 12px;
 }
-#start:active {
+#native:active {
   transform: translateY(3px);
 }
-#start svg {
+#native svg {
   width: 24px;
 }
 p {
@@ -157,7 +157,7 @@ p {
   font-weight: 650;
 }
 .needs span + span:before {
-  content: '•';
+  content: "•";
   margin-right: 13px;
 }
 small {
@@ -215,7 +215,7 @@ dialog p {
   main {
     background-position: 32% center;
   }
-  #start {
+  #native {
     font-size: 21px;
   }
   footer {
@@ -233,7 +233,7 @@ dialog p {
   .launch {
     padding: 12px 20px;
   }
-  #start {
+  #native {
     font-size: 19px;
     padding: 6px;
   }
@@ -246,4 +246,23 @@ dialog p {
   main {
     padding: 10px 16px;
   }
+}
+
+.launch p {
+  margin-bottom: 0;
+}
+details {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #fff2;
+}
+summary {
+  cursor: pointer;
+  color: #ffdc95;
+}
+#start {
+  margin: 15px 0 22px;
+  padding: 8px 20px;
+  border: 1px solid #fff5;
+  border-radius: 8px;
 }

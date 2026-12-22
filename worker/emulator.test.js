@@ -44,6 +44,13 @@ test('GET /play serves the launcher without granting game access', async (t) => 
   });
   t.after(() => mf.dispose());
   const base = 'https://game.test';
+  for (const path of [
+    '/native/',
+    '/native/game.js',
+    '/native/assets/assets/data/localization/txt_ENG.bin',
+  ]) {
+    assert.equal(await (await mf.dispatchFetch(base + path)).text(), path);
+  }
   assert.equal(
     await (await mf.dispatchFetch(base + '/play?world=legacy')).text(),
     '/',

@@ -9,10 +9,11 @@ export default {
       return admin(request, env, url);
     if (request.method !== 'GET')
       return new Response('GET only', { status: 405 });
-    // Only the Android emulator's launcher lives here. Native WSS upgrades
+    // Browser runtime and Android fallback are static assets. WSS upgrades
     // still use the original password check and Durable Object below.
     if (
       url.pathname.startsWith('/android/') ||
+      url.pathname.startsWith('/native/') ||
       (url.pathname === '/' &&
         request.headers.get('Accept')?.includes('text/html'))
     )
