@@ -40,7 +40,9 @@ export class HinterlandsWorld extends DurableObject {
       return Response.json(
         {
           game: 'The HinterLands',
-          protocol: 'cloud-3',
+          protocol: 'cloud-4',
+          inventory: 'world-account-character',
+          deathDrops: true,
           world: legacy ? 'legacy' : 'classic',
           online: this.world.online.length,
           capacity: 8,
@@ -49,13 +51,16 @@ export class HinterlandsWorld extends DurableObject {
         },
         { headers: { 'Cache-Control': 'no-store' } },
       );
+    if (request.headers.get('X-Hinterlands-Protocol') !== '4')
+      return new Response('Update Hinterlands.apk for world inventories', {
+        status: 426,
+      });
     if (this.world.sessions.size >= 8)
       return new Response('World full', { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
-    const version = request.headers.get('X-Hinterlands-Entities');
-    const session = this.world.connect(server, version === '2');
-    session.canMilk = request.headers.get('X-Hinterlands-Protocol') === '3';
+    const session = this.world.connect(server);
+
     const timeout = setTimeout(() => {
       if (!session.profile) end(4001, 'Login timeout');
     }, 60000);

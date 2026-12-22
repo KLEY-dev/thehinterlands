@@ -6,8 +6,8 @@ export const validItem = (n) =>
   Number.isInteger(n) && n > NOTHING && n <= item(213);
 const fixtures = new Set(
   [
-    19, 20, 57, 58, 59, 60, 100, 101, 102, 103, 131, 183, 184, 185, 187, 194,
-    195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207,
+    19, 20, 57, 58, 59, 60, 100, 101, 102, 103, 131, 182, 183, 184, 185, 187,
+    194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207,
   ].map(item),
 );
 export const beds = new Set([59, 100, 101, 102, 103].map(item));
@@ -115,6 +115,7 @@ export class ObjectsInWorld {
       const { x, y, type } = d,
         dir = !!d.dir;
       if (!fixtures.has(type) || !this.canUse(p, d)) return;
+      if (!p.bag.has(type)) return;
       const chunk = chunkAt(x, y);
       const [row] = this.sql.exec(
         'INSERT OR IGNORE INTO fixtures(chunk,x,y,type,dir,contents) VALUES(?,?,?,?,?,?) RETURNING id',
@@ -127,7 +128,8 @@ export class ObjectsInWorld {
           ? JSON.stringify(Array.from({ length: 40 }, blank))
           : null,
       );
-      if (row) w.broadcast(kind, { x, y, type, dir, id: row.id }, null, chunk);
+      if (row && p.bag.spend(type))
+        w.broadcast(kind, { x, y, type, dir, id: row.id }, null, chunk);
       return;
     }
     const id = d.id ?? d.chest_id ?? d.sign_id;
@@ -152,12 +154,15 @@ export class ObjectsInWorld {
         for (const other of w.online)
           if (other.bed === id) {
             other.bed = null;
-            if (other.respawn) other.respawn = w.spawn;
+            if (other.respawn) {
+              other.respawn = w.spawn;
+              w.save(other);
+            }
             other.send('PlayerPosInitial', w.spawn);
           }
       }
       w.broadcast(kind, { id }, null, chunk);
-      w.life.drop(x, y, type);
+      w.life.scatter(x, y, type);
       return;
     }
     if (kind === 'DoorInteract' && type === DOOR) {
@@ -190,8 +195,28 @@ export class ObjectsInWorld {
       });
     }
     if (p.chest !== id) return;
-    const changed = changeSlots(slots, kind, d);
-    if (!changed) return;
+    const changed = changeSlots(structuredClone(slots), kind, d);
+    let accepted = !!changed;
+    if (accepted)
+      switch (kind) {
+        case 'ChestAddItem':
+          accepted = p.bag.spend(d.item_num, d.item_count);
+          break;
+        case 'ChestRemoveAll':
+          accepted = p.bag.exchange(
+            [],
+            slots.filter(([id]) => id !== NOTHING),
+          );
+          break;
+        case 'ChestRemoveItem':
+          accepted = p.bag.exchange([], [slots[d.chest_pos]]);
+          break;
+        case 'ChestRemoveItemCount':
+          accepted = p.bag.exchange([], [[d.item_num, d.item_count]]);
+          break;
+      }
+    if (!accepted)
+      return this.receive(p, 'ChestRequestItems', { chest_id: id });
     this.sql.exec(
       'UPDATE fixtures SET contents=? WHERE id=?',
       JSON.stringify(changed),

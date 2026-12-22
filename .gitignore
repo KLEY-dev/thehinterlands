@@ -11,3 +11,4 @@ node_modules/
 # Publish updates under one stable filename.
 *.apk
 !/Hinterlands.apk
+*.hlb

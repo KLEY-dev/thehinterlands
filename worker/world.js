@@ -1,3 +1,5 @@
+import { Inventory } from './inventory.js';
+import { item } from './objects.js';
 import { cleanShots } from './combat.js';
 import { action } from './actions.js';
 import { Plants } from './plants.js';
@@ -43,6 +45,9 @@ export class World {
   constructor(sql, legacy = false) {
     this.sql = sql;
     this.sessions = new Set();
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS bags(identity TEXT,name TEXT,body TEXT NOT NULL,PRIMARY KEY(identity,name))',
+    );
     // World_2015_07_26 starts at noon and advances one game minute per
     // active second. Store the in-game time, not wall time between sessions.
     sql.exec(
@@ -118,15 +123,13 @@ export class World {
       JSON.parse(claim.editors).includes(p.key)
     );
   }
-  connect(socket, entities = true) {
+  connect(socket) {
     let id = 1;
     while ([...this.sessions].some((p) => p.id === id)) id++;
     if (id > 8) throw Error('World full');
     const now = Date.now();
     const p = {
       socket,
-      entities,
-      canMilk: entities,
       send: (kind, data) => send(p, kind, data),
       notice: (text) => notice(p, text),
       id,
@@ -143,11 +146,25 @@ export class World {
     send(p, 'Ready', id);
     return p;
   }
+  spawnPoint(p) {
+    if (p.bed == null) return this.spawn;
+    const [bed] = this.sql.exec('SELECT x,y FROM fixtures WHERE id=?', p.bed);
+    return bed ?? this.spawn;
+  }
+  move(p, { x, y, dir }, now) {
+    p.lastMove = now;
+    Object.assign(p.profile, { x, y });
+    this.stream(p);
+    p.motion = { id_player: p.id, x, y, dir: byte(dir) };
+    this.broadcast('PlayerUpdateUDP', p.motion, p);
+    if (now - p.lastSave > 30000) this.save(p);
+  }
   save(p) {
+    const point = p.respawn ?? p.profile;
     this.sql.exec(
       'UPDATE players SET x=?,y=? WHERE identity=?',
-      p.profile.x,
-      p.profile.y,
+      point.x,
+      point.y,
       p.key,
     );
     p.lastSave = Date.now();
@@ -186,6 +203,30 @@ export class World {
       }
       return this.login(p, data);
     }
+    // 0.449 predicts most edits. Reply even on denial to undo the prediction.
+    const predicted = [
+      'BagAction',
+      'ItemHeldChanged',
+      'TileSetTypeFG',
+      'TileSetTypeBG',
+      'TreeAdd',
+      'CollectableSpawn',
+      'ItemPlaceInWorld',
+      'ChestRemoveAll',
+      'ChestRemoveItem',
+      'ChestAddItem',
+      'ChestRemoveItemCount',
+      'ProjectileSpawn',
+    ].includes(kind);
+    const before = p.bag.state;
+    if (
+      !p.dead ||
+      ['PlayerStats', 'PlayerUpdateUDP', 'NetText2', 'NetTextPM'].includes(kind)
+    )
+      this.dispatch(p, kind, data, now);
+    if (predicted || p.bag.state !== before) p.bag.sync();
+  }
+  dispatch(p, kind, data, now) {
     // The game can report a position just beyond the seam or an already
     // wrapped position. Canonicalize before checking speed, claims or storage.
     if (Number.isFinite(data.x)) {
@@ -193,28 +234,20 @@ export class World {
       data.x = wrap(data.x);
     }
     switch (kind) {
+      case 'BagAction':
+        return p.bag.command(data);
       case 'PlayerUpdateUDP': {
         if (!validPoint(data)) return;
-        const { x, y } = data;
-        // The Android client handles physics. Limit sudden map jumps and chunk floods.
-        const dt = Math.min(4, (now - p.lastMove) / 1000);
-        if (p.respawn && now > p.respawnUntil) p.respawn = null;
-        if (distance({ x, y }, p.profile) > 640 + dt * 2000) {
-          if (
-            !p.respawn ||
-            ![p.origin, p.respawn, this.spawn].some(
-              (point) => distance(point, { x, y }) < 160,
-            )
-          )
-            return;
-          p.respawn = null;
+        // UpdateTimers may move the body before the respawn button is
+        // pressed. While dead accept only the server's chosen spawn point.
+        if (p.dead) {
+          if (distance(data, p.respawn) < 160)
+            this.move(p, { ...p.respawn, dir: data.dir }, now);
+          return;
         }
-        p.lastMove = now;
-        Object.assign(p.profile, { x, y });
-        this.stream(p);
-        p.motion = { id_player: p.id, x, y, dir: byte(data.dir) };
-        this.broadcast(kind, p.motion, p);
-        if (now - p.lastSave > 30000) this.save(p);
+        const dt = Math.min(4, (now - p.lastMove) / 1000);
+        if (distance(data, p.profile) > 640 + dt * 2000) return;
+        this.move(p, data, now);
         break;
       }
       case 'PlayerUpdateTCP':
@@ -299,6 +332,7 @@ export class World {
       lastMove: Date.now(),
       leader: saved?.leader,
     });
+    p.bag = new Inventory(this, p, norm(profile.name));
     this.started ??= Date.now();
     send(p, 'PlayerPosInitial', pos);
     send(p, 'QuadTreeDef', { width: PIXELS, height: PIXELS, max_size: 2560 });
@@ -315,21 +349,26 @@ export class World {
     for (const other of this.online) {
       if (other === p) continue;
       send(p, 'PlayerInitial', other.profile);
+      send(p, 'ItemHeldChanged', other.bag.held());
       if (other.motion) send(p, 'PlayerUpdateUDP', other.motion);
       if (other.pose) send(p, 'PlayerUpdateTCP', other.pose);
       if (other.stats) send(p, 'PlayerStats', other.stats);
     }
     this.broadcast('PlayerInitial', profile, p);
+    this.broadcast('ItemHeldChanged', p.bag.held(), p);
     send(p, 'PlayerTeamChange', { id: p.id, new_team: profile.team });
-    p.origin = pos;
     this.life.join(p);
+    p.bag.sync();
     send(p, 'Finished', { type: -128 });
-    this.life.villagers(p);
-    if (p.bed) {
-      const [bed] = this.sql.exec('SELECT x,y FROM fixtures WHERE id=?', p.bed);
-      if (bed) send(p, 'PlayerPosInitial', bed);
-    }
-    notice(p, 'Connected to The HinterLands. Type /helpworld for commands.');
+    this.life.sendVillagers(p);
+    // The first PlayerPosInitial teleports; subsequent ones only set the
+    // death destination. A saved logout position is not a spawn point.
+    const homePoint = this.spawnPoint(p);
+    if (distance(homePoint, pos) > 0) send(p, 'PlayerPosInitial', homePoint);
+    notice(
+      p,
+      `World inventory loaded for ${profile.name}. Death drops items except basic wooden tools. /helpworld`,
+    );
   }
   stream(p) {
     const cx = Math.floor(p.profile.x / (LEAF * TILE)),
@@ -449,7 +488,24 @@ export class World {
       (toggle || data.type === AIR) &&
       this.plants.at(x, y + 1) &&
       !this.canUse(p, point.x, point.y + TILE);
-    if (invalid || protectedTree || !this.canUse(p, point.x, point.y)) {
+    const place = !toggle && old === AIR && data.type !== AIR;
+    const bucket = (type) =>
+      type === -100 ? item(111) : type === -99 ? item(112) : null;
+    const filled = bucket(data.type);
+    if (
+      invalid ||
+      protectedTree ||
+      !this.canUse(p, point.x, point.y) ||
+      (place &&
+        (data.type === GRASS ||
+          !p.bag.exchange(
+            [[filled ?? drop(data.type), 1]],
+            filled ? [[item(110), 1]] : [],
+          ))) ||
+      (!toggle &&
+        bucket(old) &&
+        !p.bag.exchange([[item(110), 1]], [[bucket(old), 1]]))
+    ) {
       // The game applies local edits optimistically. Resync both layers on denial.
       for (const layer of [true, false]) {
         const type = this.terrain.get(x, y, layer),

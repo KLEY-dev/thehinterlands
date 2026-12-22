@@ -20,7 +20,14 @@ OUTBOUND = (
 ).split()
 
 
+INBOUND.append("Bag")
+OUTBOUND.remove("ItemHeldChanged")  # bagChanges sends the actual changed slots
+OUTBOUND.append("BagAction")
+
+
 def descriptor(kind):
+    if kind in ("Bag", "BagAction"):
+        return "Lcom/ackmi/the_hinterlands/networking2/" + kind + ";"
     if kind == "Login":
         return "@Login"
     if kind == "OwnedQuadNetwork":
@@ -45,7 +52,20 @@ def codec():
 .method public static encode(@JsonLjava/lang/Object;)@Str
     .locals 2
 """
+    # Never serialize PlayerInitial itself to the Worker. It includes offline
+    # equipment and new fields in the LAN packet must not leak by default.
+    code += """    instance-of v0, p1, @Login
+    if-eqz v0, :ordinary
+    check-cast p1, @Login
+    invoke-static {p1}, @Codec->join(@Login)@Join
+    move-result-object p1
+    const-string v0, "Login\\n"
+    goto/16 :write
+    :ordinary
+"""
     for kind in OUTBOUND:
+        if kind == "Login":
+            continue
         code += f"""    instance-of v0, p1, {descriptor(kind)}
     if-eqz v0, :after_{kind}
     const-string v0, "{kind}\\n"
@@ -83,9 +103,48 @@ def codec():
 """
 
 
+def login_packet(root, expand):
+    from inventory import packet
+
+    fields = "name:@Str colors_customization:[I hair_sel:I chest_sel:I kills:S deaths:S mins_played:S"
+    for name, spec in [
+        ("Look", fields),
+        ("Join", "profile:@Look publicKey:[B proof:[B"),
+    ]:
+        (root / ("networking2/" + name + ".smali")).write_text(
+            expand(packet(name, spec))
+        )
+    code = """
+.method private static join(@Login)@Join
+    .locals 4
+    new-instance v0, @Join
+    invoke-direct {v0}, @Join-><init>()V
+    iget-object v1, p0, @Login->profile:@Initial
+    if-eqz v1, :hello
+    iget-object v2, p0, @Login->publicKey:[B
+    iput-object v2, v0, @Join->publicKey:[B
+    iget-object v2, p0, @Login->proof:[B
+    iput-object v2, v0, @Join->proof:[B
+    new-instance v2, @Look
+    invoke-direct {v2}, @Look-><init>()V
+    iput-object v2, v0, @Join->profile:@Look
+"""
+    for field in fields.split():
+        suffix = {"I": "", "S": "-short"}.get(field.split(":")[1], "-object")
+        code += f"""    iget{suffix} v3, v1, @Initial->{field}
+    iput{suffix} v3, v2, @Look->{field}
+"""
+    return code + """    :hello
+    return-object v0
+.end method
+"""
+
+
 def install(root, aliases, expand, replace):
     aliases.update(
         Cloud="Lcom/ackmi/the_hinterlands/networking2/Cloud;",
+        Look="Lcom/ackmi/the_hinterlands/networking2/Look;",
+        Join="Lcom/ackmi/the_hinterlands/networking2/Join;",
         Codec="Lcom/ackmi/the_hinterlands/networking2/CloudCodec;",
         Json="Lcom/badlogic/gdx/utils/Json;",
         Socket="Lokhttp3/WebSocket;",
@@ -94,7 +153,9 @@ def install(root, aliases, expand, replace):
     (root / "networking2/Cloud.smali").write_text(
         expand(Path(__file__).with_name("Cloud.smali.in").read_text())
     )
-    (root / "networking2/CloudCodec.smali").write_text(expand(codec()))
+    (root / "networking2/CloudCodec.smali").write_text(
+        expand(codec() + login_packet(root, expand))
+    )
     base = root / "../basics/networking/ClientMultiplayerBase.smali"
     text = replace(
         base.read_text(),

@@ -3,6 +3,7 @@
 import sys
 import handshake
 import cloud
+import inventory
 from pathlib import Path
 
 root = Path(sys.argv[1]) / "smali/com/ackmi/the_hinterlands"
@@ -321,3 +322,23 @@ for path, text, reg, count in [
 
 handshake.install(file, replace, expand)
 cloud.install(root, aliases, expand, replace)
+inventory.install(root, aliases, expand, replace)
+
+# Restored files live in app-private storage on every Android version.
+game = root.parent / "basics/common/Game.smali"
+anchor = ".method public static SD_PRESENT()Ljava/lang/Boolean;\n    .locals 5"
+game.write_text(
+    replace(
+        game.read_text(),
+        anchor,
+        anchor + """
+    sget-object v0, Lcom/badlogic/gdx/Gdx;->app:Lcom/badlogic/gdx/Application;
+    check-cast v0, Landroid/content/Context;
+    invoke-static {v0}, Lcom/ackmi/the_hinterlands/Vault;->internal(Landroid/content/Context;)Z
+    move-result v0
+    if-eqz v0, :original_storage
+    sget-object v0, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
+    return-object v0
+    :original_storage""",
+    )
+)

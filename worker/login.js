@@ -27,16 +27,40 @@ export function authenticate(session, packet) {
     throw Error('Invalid login');
   const der = signedBytes(packet.publicKey),
     proof = signedBytes(packet.proof);
-  if (der.length !== 91 || proof.length > 72) throw Error('Invalid signature');
-  const key = createPublicKey({ key: der, type: 'spki', format: 'der' });
+  // A restored login carries the original SPKI, a recovery SPKI and the
+  // original device's signature authorizing it. No account lookup by name.
+  if (der.length !== 91 && (der.length < 190 || der.length > 254))
+    throw Error('Invalid key');
+  if (proof.length > 72) throw Error('Invalid signature');
+  const root = der.subarray(0, 91);
+  let key = publicKey(root);
+  if (der.length > 91) {
+    const delegate = der.subarray(91, 182);
+    const grant = Buffer.concat([
+      Buffer.from('Hinterlands:account-recovery:v1:'),
+      delegate,
+    ]);
+    if (!verify('sha256', grant, key, der.subarray(182)))
+      throw Error('Invalid recovery grant');
+    key = publicKey(delegate);
+  }
   const payload = Buffer.concat([
     Buffer.from('Hinterlands:player-login:v2:'),
     nonce,
     Buffer.from(name),
   ]);
-  if (key.asymmetricKeyType !== 'ec' || !verify('sha256', payload, key, proof))
-    throw Error('Signature mismatch');
-  return createHash('sha256').update(der).digest('base64');
+  if (!verify('sha256', payload, key, proof)) throw Error('Signature mismatch');
+  return createHash('sha256').update(root).digest('base64');
+}
+
+function publicKey(der) {
+  const key = createPublicKey({ key: der, type: 'spki', format: 'der' });
+  if (
+    key.asymmetricKeyType !== 'ec' ||
+    !key.export({ type: 'spki', format: 'der' }).equals(der)
+  )
+    throw Error('Invalid EC key');
+  return key;
 }
 
 // Never forward an untrusted profile object (including its team, id or coordinates).
@@ -63,22 +87,7 @@ export function character(input, identity, id, team, pos) {
     const n = input[field];
     profile[field] = Number.isInteger(n) && n >= 0 && n <= 32767 ? n : 0;
   }
-  profile.wings_equipped = input.wings_equipped === -122 ? -122 : -121;
-  for (const field of [
-    'hair_sel',
-    'chest_sel',
-    'mainhand_equipped',
-    'offhand_equipped',
-    'head_equipped',
-    'chest_equipped',
-    'legs_equipped',
-    'feet_equipped',
-    'back_equipped',
-    'hands_equipped',
-    'neck_equipped',
-    'shoulders_equipped',
-    'waist_equipped',
-  ]) {
+  for (const field of ['hair_sel', 'chest_sel']) {
     const n = input[field] ?? 0;
     if (!Number.isInteger(n) || n < -32768 || n > 32767)
       throw Error('Invalid character');

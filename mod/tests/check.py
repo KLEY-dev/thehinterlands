@@ -1,11 +1,14 @@
 """Exercise translated mod bytecode against in-memory preferences."""
 
 import sys
+from catalog import catalog
+from backup import backup
+from pathlib import Path
 import json
 import subprocess
 import jpype as j
 
-j.startJVM(classpath=[sys.argv[1]])
+j.startJVM(classpath=sys.argv[1:])
 C = j.JClass
 g = "com.ackmi.the_hinterlands."
 n = g + "networking2."
@@ -196,6 +199,7 @@ packet = signed(c)
 c.issued -= 61000000000
 assert not Auth.verify(c, packet)
 print("login tests passed")
+restored = backup(first, identity, session, signed, Auth)
 
 # Exercise the envelope with the game's bundled Kryo before restoring a claim.
 Kryo = C("com.esotericsoftware.kryo.Kryo")
@@ -240,6 +244,7 @@ writer = codec.json()
 hello = codec.decode(reader, "Login", json.dumps({"nonce": list(range(-16, 16))}))
 profile = C(n + "RegisterClassesForKryo$PlayerInitial")()
 profile.name = "Cloud Fox"
+profile.head_equipped = -32768 + 161
 profile.colors_customization = j.JArray(j.JInt)([123] * 7)
 kind, body = str(codec.encode(writer, Auth.sign(first, hello.nonce, profile))).split(
     "\n", 1
@@ -252,6 +257,19 @@ assert (
     and len(packet["profile"]["colors_customization"]) == 7
 )
 assert "class" not in packet
+assert set(packet["profile"]) == {
+    "name",
+    "colors_customization",
+    "hair_sel",
+    "chest_sel",
+    "kills",
+    "deaths",
+    "mins_played",
+}
+assert set(packet) == {"profile", "publicKey", "proof"}
+assert (
+    profile.head_equipped == -32768 + 161
+)  # Serialization leaves the offline profile alone.
 chunk = codec.decode(
     reader,
     "QuadWithRects",
@@ -286,20 +304,31 @@ claim = codec.decode(
 assert claim.editors_device_hashkey.get(0) == "editor"
 assert codec.decode(reader, "Unknown", "{}") is None
 print("cloud wire codec passed")
+kind, body = str(codec.encode(writer, Auth.sign(restored, hello.nonce, profile))).split(
+    "\n", 1
+)
+assert len(json.loads(body)["publicKey"]) > 182 and profile.device_hashkey == identity
 result = subprocess.run(
     ["node", "mod/tests/cloud-roundtrip.js"],
     input=kind + "\n" + body,
     text=True,
-    capture_output=True,
+    stdout=subprocess.PIPE,
     check=True,
 )
 packets = {}
+fruit = []
 for msg in json.loads(result.stdout):
     kind, body = msg.split("\n", 1)
     if kind == "Ready":
         continue
     parsed = codec.decode(reader, kind, body)
     assert parsed is not None, kind
+    if kind == "CollectableSpawn" and parsed.item_type == -32768 + 113:
+        drop = C(g + "entities.Collectable")()
+        drop.vel = C("com.badlogic.gdx.math.Vector2")()
+        drop.SetVelocityInit(parsed.vel_init)
+        assert drop.vel.y == abs(drop.vel.x) / 2 and parsed.count == 1
+        fruit.append((parsed.x, drop.vel.x))
     packets[kind] = parsed
 assert packets["Finished"].type == -128
 assert packets["OwnedQuadNetwork"].owner_device_hashkey == profile.device_hashkey
@@ -307,11 +336,38 @@ assert packets["QuadTreeDef"].width == 22528
 print("JVM to Worker login and world load passed")
 assert len(packets["ChestSendItems"].item_nums) == 40
 assert packets["ItemPlaceInWorld"].type == -32708
-assert packets["CollectableSpawn"].count > 0
+assert len(fruit) == 2 and fruit[0][0] != fruit[1][0] and fruit[0][1] * fruit[1][1] < 0
+print("Worker fruit drops -> APK opposing launch velocities passed")
 assert packets["TreeNetwork"].height_tiles >= 2
 assert packets["EnemySpawned"].size in (1, 2, 3)
 assert packets["TroutSpawned"].size == 2
-assert packets["InventoryRemove"].item_type == -32768 + 62
+assert catalog() == Path("worker/catalog.js").read_text()
+bag = packets["Bag"]
+assert len(bag.nums) == 100 and -32706 not in bag.nums
+miner = C(g + "entities.PlayerNew")()
+miner.eam = C(g + "externalfiles.ExternalAssetManager")()
+miner.eam.items_hash = C("java.util.HashMap")()
+for index in range(214):
+    obj = C(g + "externalfiles.Items$Item_2015_30_04")()
+    obj.id = -32768 + index
+    miner.eam.items_hash.put(j.JShort(obj.id), obj)
+miner.items = C(g + "tools.InventoryItems")()
+miner.bagServer = C(n + "Cloud")()
+miner.money = 100000
+miner.applyBag(bag)
+assert (
+    miner.money == 0
+    and miner.items.item_count[3] == 4
+    and miner.item_held.id == -32768 + 24
+)
+assert miner.chest_equipped.id == -32768 + 140 and miner.head_equipped.id == -32768
+miner.bagChanges()
+assert miner.bagServer.sent is None
+miner.mainhand_equipped = miner.item_held
+miner.bagChanges()
+k, body = str(codec.encode(writer, miner.bagServer.sent)).split("\n")
+assert k == "BagAction" and json.loads(body) == dict(op="equip", a=10, b=-32768 + 24)
+print("JVM authoritative bag restore, equipment delta and item catalog passed")
 assert packets["LiveStockSpawned"].size == 2
 assert packets["LiveStockUpdateTCP"].health == 100
 assert packets["LiveStockSpawned"].type in (-128, -127, -126)
@@ -339,4 +395,4 @@ print("outbound action fields passed")
 # Two copies of the original combat routines, with independent local players.
 from combat import exercise
 
-exercise(first, second, codec)
+exercise(first, second, codec, miner.eam)

@@ -85,7 +85,9 @@ def install(file, replace, expand):
     iput-object v1, p0, @Screen->pendingLogin:@Initial
     iget-object v2, p0, @Screen->client:@Client
   :start
-    invoke-static {}, @DeviceKey->get()Ljava/security/KeyPair;
+    sget-object v3, Lcom/badlogic/gdx/Gdx;->app:Lcom/badlogic/gdx/Application;
+    check-cast v3, Landroid/content/Context;
+    invoke-static {v3}, Lcom/ackmi/the_hinterlands/Vault;->login(Landroid/content/Context;)Ljava/security/KeyPair;
     move-result-object v3
     iget-object v4, p1, @Login->nonce:[B
     invoke-static {v3, v4, v0}, @Auth->sign(Ljava/security/KeyPair;[B@Initial)@Login

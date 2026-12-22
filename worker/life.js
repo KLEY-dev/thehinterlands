@@ -56,14 +56,35 @@ export function enemyType(
   if ((roll === 0) !== night || (y < stone && coin < 0.5)) return BAT;
   return y > stone ? TAR : y > PIXELS / 2 ? TAR + 2 : TAR + 3;
 }
+// EnemyTar.Draw loops its attack animation only in state 8. The animation's
+// enemy_attacked event arms Enemy.HitPlayer on the phone. Do not also send
+// PvP damage: the APK tests overlap again at impact and applies its own armor.
+const ATTACK = 8;
+const scatterSpeeds = [4, 8, 12, 20];
+function tarInReach(m, player) {
+  // Enemy.SetDefaults, EnemyTar.SetDefaults and Enemy.UpdateAttackBox.
+  const width = m.size * TILE * 1.1,
+    reach = width * 0.1;
+  const dx = deltaX(player.x, m.x),
+    dy = player.y - m.y;
+  const playerWidth = TILE * 2 * 0.75,
+    playerHeight = TILE * 3 * 0.9;
+  const left = dx + playerWidth / 2 < width / 2;
+  return (
+    dx + playerWidth >= (left ? -reach : 0) &&
+    dx <= width + (left ? 0 : reach) &&
+    dy + playerHeight >= 0 &&
+    dy <= width * 0.8 * 1.5
+  );
+}
+
 function nextId(map) {
   for (let id = 0; id < 128; id++) if (!map.has(id)) return id;
   throw Error('Entity limit');
 }
 const inRange = (a, b) =>
   Math.abs(deltaX(a.x, b.x)) <= 2880 && Math.abs(a.y - b.y) <= 1800;
-// Active-session entities. The original client animates pickups and credits the
-// target's inventory itself, and handles player contact damage in PlayerNew.
+// Active-session entities. Only the server credits a pickup; the APK still animates it.
 export class Life {
   constructor(world) {
     this.world = world;
@@ -80,7 +101,34 @@ export class Life {
     const type = this.world.terrain.get(tile(x), tile(y), true);
     return type !== AIR && type !== WATER && type !== LAVA;
   }
-  drop(x, y, item_type, count = 1, velocity = 0) {
+  // ServerGame.SpawnCollectible uses Collectable.vel_initials for trees and
+  // removed furniture, but not for ordinary mined tiles or player-thrown stacks.
+  scatter(x, y, type, count = 1) {
+    const speed =
+      scatterSpeeds[Math.floor(Math.random() * scatterSpeeds.length)];
+    this.drop(x, y, type, count, Math.random() < 0.5 ? -speed : speed, true);
+  }
+  // A tree creates several pickups on the same frame. Alternate launch sides
+  // and sample the APK's speeds without replacement per side so equal rolls
+  // can't send the entire crown down a single trajectory.
+  treeBurst() {
+    let side = Math.random() < 0.5 ? -1 : 1;
+    const left = [],
+      right = [];
+    return (x, y, type) => {
+      const speeds = side < 0 ? left : right;
+      if (!speeds.length) speeds.push(...scatterSpeeds);
+      const index = Math.floor(Math.random() * speeds.length);
+      const velocity = side * speeds.splice(index, 1)[0];
+      side = -side;
+      // Separate the origins slightly even before the first client physics
+      // frame. Don't offset a pickup into a block beside the trunk.
+      const start = wrap(x + velocity / 2);
+      const edge = start + (velocity > 0 ? TILE * 0.8 : 0);
+      this.drop(this.solid(edge, y) ? x : start, y, type, 1, velocity, true);
+    };
+  }
+  drop(x, y, item_type, count = 1, velocity = 0, scattered = false) {
     if (!validItem(item_type) || !stackSize(count)) return;
     if (this.drops.size >= 256) this.removeDrop(this.drops.keys().next().value);
     const collectable_id = (this.nextDrop = (this.nextDrop + 1) % 32768);
@@ -98,13 +146,17 @@ export class Life {
       packet,
       vx: velocity,
       vy: Math.abs(velocity) / 2,
-      ready: now + (velocity ? 1500 : 450),
+      scattered,
+      stepAt: now,
+      ready: now + (scattered ? 1250 : velocity ? 1500 : 450),
       expires: now + 300000,
     });
     this.world.broadcast('CollectableSpawn', packet);
   }
   removeDrop(collectable_id, player) {
     const { packet } = this.drops.get(collectable_id);
+    if (player && !player.bag.pickup(packet.item_type, packet.count))
+      return false;
     this.drops.delete(collectable_id);
     if (!player)
       return this.world.broadcast('CollectableRemoved', { collectable_id });
@@ -112,22 +164,22 @@ export class Life {
       collectable_id,
       player_id: player.id,
     });
-    if (!player.entities)
-      player.send('InventoryAdd', {
-        item_type: packet.item_type,
-        item_count: packet.count,
-      });
+    return true;
   }
-  villagers(p) {
+  villagers() {
     // NPCInitial selects the built-in character/dialogue by id. Its GetNPC()
     // does not copy coordinates; send the matching position packet as well.
-    for (let i = 0; i < 3; i++) {
+    return Array.from({ length: 3 }, (_, i) => {
       const x = this.world.spawn.x - 4 * TILE * (i + 1);
-      const pos = {
+      return {
         id: -128 + i,
         x,
         y: this.world.terrain.surface(tile(x)) * TILE,
       };
+    });
+  }
+  sendVillagers(p) {
+    for (const pos of this.villagers()) {
       p.send('NPCInitial', pos);
       p.send('NPCUpdateUDP', { ...pos, dir: 1 });
     }
@@ -142,8 +194,11 @@ export class Life {
         health: stateHealth,
       });
     }
-    for (const { packet } of this.drops.values())
-      p.send('CollectableSpawn', { ...packet, vel_init: 0 });
+    for (const { packet, scattered, vx } of this.drops.values())
+      p.send('CollectableSpawn', {
+        ...packet,
+        vel_init: scattered ? Math.trunc(vx) : 0,
+      });
     for (const m of this.mobs.values()) {
       p.send(m.group + 'Spawned', this.spawnPacket(m));
       p.send(m.group + 'UpdateTCP', this.stats(m));
@@ -289,7 +344,7 @@ export class Life {
           type,
           size,
           health: healthFor(type, size),
-          state: 1,
+          state: group === ENEMY && type !== BAT ? 0 : 1,
           dir: 1,
           vy: 0,
           hitAt: 0,
@@ -321,10 +376,10 @@ export class Life {
     )
       return;
     if (damage === -1 && m.group === STOCK && !m.sheared) {
-      if (m.type === SHEEP + 1 && !p.canMilk) return;
+      if (!p.bag.has(item([65, 62, 131][m.type - SHEEP]))) return;
+      if (m.type === SHEEP + 1 && !p.bag.spend(item(62))) return;
       m.sheared = now;
-      if (m.type === SHEEP + 1)
-        p.send('InventoryRemove', { item_type: item(62), item_count: 1 });
+
       this.drop(m.x, m.y, item([66, 122, 134][m.type - SHEEP]));
     } else if (damage > 0 && damage <= 32767)
       m.health = Math.max(0, m.health - damage);
@@ -353,6 +408,13 @@ export class Life {
     if (kind === 'BugRemove') {
       const bug = this.bugs.get(d.id);
       if (!bug || distance(bug, p.profile) > 2 * TILE + 48) return;
+      if (d.reason === -127) {
+        if (
+          !p.bag.has(item(87)) ||
+          !p.bag.exchange([], [[item(bug.type === -128 ? 88 : 89), 1]])
+        )
+          return;
+      } else if (d.reason !== -125) return;
       this.bugs.delete(d.id);
       this.world.broadcast(
         kind,
@@ -390,10 +452,46 @@ export class Life {
       kind === 'CollectableSpawn' &&
       Number.isInteger(d.x) &&
       Number.isInteger(d.y) &&
+      d.y >= 0 &&
+      d.y < PIXELS &&
       distance(p.profile, d) < 160 &&
-      Number.isInteger(d.vel_init)
+      Number.isInteger(d.vel_init) &&
+      stackSize(d.count) &&
+      p.bag.spend(d.item_type, d.count)
     )
       this.drop(d.x, d.y, d.item_type, d.count, clamp(d.vel_init, -240, 240));
+  }
+  // Packet velocity is pixels per 20 ms physics step, not pixels per second.
+  // Simulate the same deceleration between Worker ticks so pickup checks use
+  // the scattered positions. Keep integer coordinates for late-join packets.
+  stepScatter(d, now) {
+    const b = d.packet;
+    const size = TILE * 0.8;
+    const steps = Math.min(10, Math.floor((now - d.stepAt) / 20));
+    if (steps <= 0) return;
+    d.stepAt = now - ((now - d.stepAt) % 20);
+    let x = d.x ?? b.x,
+      y = d.y ?? b.y;
+    for (let i = 0; i < steps; i++) {
+      d.vx *= d.grounded ? 0.5 : 0.8;
+      if (Math.abs(d.vx) < 0.1) d.vx = 0;
+      d.vy = Math.max(-10, d.vy - 0.55);
+      const edge = y + d.vy + (d.vy > 0 ? size : 0);
+      d.grounded = false;
+      if (this.solid(x, edge) || this.solid(x + size, edge)) {
+        d.grounded = d.vy < 0;
+        y = d.grounded ? (tile(edge) + 1) * TILE : tile(edge) * TILE - size;
+        d.vy = 0;
+      } else y += d.vy;
+      const side = x + d.vx + (d.vx > 0 ? size : 0);
+      if (this.solid(side, y) || this.solid(side, y + size)) d.vx = 0;
+      x = wrap(x + d.vx);
+      if (d.grounded && !d.vx) break;
+    }
+    d.x = x;
+    d.y = y;
+    b.x = wrap(Math.round(x));
+    b.y = Math.round(y);
   }
   fall(body, v, dt) {
     v.vy = Math.max(-640, v.vy - 850 * dt);
@@ -443,25 +541,31 @@ export class Life {
         continue;
       }
       const b = d.packet;
-      const x = wrap(Math.round(b.x + d.vx * dt));
-      if (!this.solid(x, b.y)) b.x = x;
-      this.fall(b, d, dt);
-      d.vx *= d.vy === 0 ? 0.3 : 0.94;
+      if (d.scattered) this.stepScatter(d, now);
+      else {
+        const x = wrap(Math.round(b.x + d.vx * dt));
+        if (!this.solid(x, b.y)) b.x = x;
+        this.fall(b, d, dt);
+        d.vx *= d.vy === 0 ? 0.3 : 0.94;
+      }
       if (now >= d.ready) {
-        const target = players.find(
-          (p) =>
+        // A full bag must not prevent the next nearby player picking it up.
+        for (const p of players)
+          if (
             !p.dead &&
             Math.abs(deltaX(p.profile.x, b.x)) <= 90 &&
-            Math.abs(p.profile.y + 20 - b.y) <= 105,
-        );
-        if (target) this.removeDrop(id, target);
+            Math.abs(p.profile.y + 20 - b.y) <= 105 &&
+            this.removeDrop(id, p)
+          )
+            break;
       }
     }
+    const alive = players.filter((p) => !p.dead).map((p) => p.profile);
     for (const m of this.mobs.values()) {
-      const target = players
-        .map((p) => p.profile)
-        .reduce((a, b) => (distance(a, m) < distance(b, m) ? a : b));
-      const dist = distance(target, m);
+      const target = alive.reduce(
+        (a, b) => (!a || distance(b, m) < distance(a, m) ? b : a),
+        null,
+      );
       if (!players.some((p) => inRange(p.profile, m))) {
         this.removeMob(m);
         continue;
@@ -469,14 +573,16 @@ export class Life {
       const prev = m.state,
         ox = m.x,
         oy = m.y;
-      const chase = m.group === ENEMY && dist < 650;
+      const tar = m.group === ENEMY && m.type !== BAT;
+      const attacking = tar && alive.some((p) => tarInReach(m, p));
+      const chase = m.group === ENEMY && target && distance(target, m) < 650;
       const dx = chase
         ? deltaX(target.x, m.x)
         : Math.sin(now / 3000 + m.id * 5) * 80;
-      const speed = chase ? 88 : 32;
+      const speed = attacking ? 0 : chase ? (tar ? 100 : 88) : 32;
       if (Math.abs(dx) > 5) m.dir = dx > 0 ? 1 : -1;
       const x = wrap(m.x + clamp(dx, -speed * dt, speed * dt));
-      if (m.type === BAT) {
+      if (m.type === BAT && target) {
         const y =
           m.y +
           clamp(
@@ -488,17 +594,21 @@ export class Life {
           m.x = x;
           m.y = y;
         }
-      } else {
+      } else if (m.type !== BAT) {
         if (
+          !attacking &&
           m.vy === 0 &&
           this.solid(m.x + 8, m.y - 1) &&
-          (this.solid(x + 8, m.y) || chase)
+          (this.solid(x + 8, m.y) || (chase && target.y > m.y + TILE))
         )
           m.vy = 310;
         if (!this.solid(x + 8, m.y)) m.x = x;
         this.fall(m, m, dt);
       }
-      m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
+      // State 0 explicitly switches back to idle. Movement codes 1/2 don't
+      // stop a looping tar attack. Bats use their own client contact timer.
+      if (tar) m.state = alive.some((p) => tarInReach(m, p)) ? ATTACK : 0;
+      else m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
       const regrow = m.sheared && now - m.sheared >= 30000;
       if (regrow) m.sheared = 0;
       if (prev !== m.state || regrow)
