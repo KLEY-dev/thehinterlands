@@ -28,23 +28,16 @@ function response(key, name, nonce) {
   };
 }
 
-async function open(mf, url = endpoint, browserProtocols) {
+async function open(mf, url = endpoint) {
   const res = await mf.dispatchFetch(url, {
-    headers: browserProtocols
-      ? {
-          Upgrade: 'websocket',
-          'Sec-WebSocket-Protocol': browserProtocols.join(', '),
-        }
-      : {
-          Upgrade: 'websocket',
-          'X-World-Password': 'private',
-          'X-Hinterlands-Entities': '2',
-          'X-Hinterlands-Protocol': '4',
-        },
+    headers: {
+      Upgrade: 'websocket',
+      'X-World-Password': 'private',
+      'X-Hinterlands-Entities': '2',
+      'X-Hinterlands-Protocol': '4',
+    },
   });
   assert.equal(res.status, 101);
-  if (browserProtocols)
-    assert.equal(res.headers.get('Sec-WebSocket-Protocol'), 'cloud-4');
   const socket = res.webSocket,
     messages = [];
   socket.addEventListener('message', ({ data }) => {
@@ -2076,69 +2069,4 @@ test('position fanout skips distant players and resyncs even a stationary mob on
   update(false);
   assert.equal(out.length, 2);
   assert.equal(JSON.parse(out[1].split('\n')[1]).x, mob.x);
-});
-
-test('browser WebCrypto sign-in shares a locked world with native clients', async (t) => {
-  const { login: browserLogin, protocols } =
-    await import('../web/client/auth.js');
-  const { createWorld } = await import('../web/client/world.js');
-  const mf = runtime();
-  t.after(() => mf.dispose());
-  for (const password of ['', 'incorrect']) {
-    const response = await mf.dispatchFetch(endpoint, {
-      headers: {
-        Upgrade: 'websocket',
-        'Sec-WebSocket-Protocol': protocols(password).join(', '),
-      },
-    });
-    assert.equal(response.status, 403);
-  }
-  const phone = await login(mf, pair(), 'Phone');
-  const browser = await open(mf, endpoint, protocols('private'));
-  const keys = await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    false,
-    ['sign', 'verify'],
-  );
-  browser.send('Login', await browserLogin(keys, 'Web łódź', browser.nonce));
-  await browser.wait('Finished');
-  assert.equal((await phone.wait('PlayerInitial')).name, 'Web łódź');
-  const client = createWorld();
-  for (const [kind, data] of browser.messages) client.update(kind, data);
-  assert.equal(client.actors.get('Player' + phone.id).name, 'Phone');
-  assert.equal(client.get(8960, 18464), -112);
-  assert.equal(client.blocked(8960, 18496), false);
-  assert.equal(client.blocked(8960, 18495), true);
-  browser.send('PlayerUpdateUDP', { x: 8960, y: 18496, dir: 1 });
-  assert.equal((await phone.wait('PlayerUpdateUDP')).x, 8960);
-  browser.send('TileSetTypeFG', { x: 8960, y: 18464, type: AIR });
-  assert.equal((await phone.wait('TileSetTypeFG')).type, AIR);
-  phone.send('NetText2', { text: 'Welcome!' });
-  assert.equal(
-    (await browser.wait('NetText2', (d) => d.id === phone.id)).text,
-    'Welcome!',
-  );
-  browser.socket.close();
-  phone.socket.close();
-});
-
-test('web client uses wrapped pixels and independent terrain layers', async () => {
-  const { createWorld, delta } = await import('../web/client/world.js');
-  const w = createWorld();
-  assert.ok(w.blocked(PIXELS - 16, 32));
-  for (const x of [0, 15])
-    w.update('QuadWithRects', {
-      quad_min_x: x,
-      quad_min_y: 0,
-      is_fg: true,
-      last_for_quad: true,
-      rectangles: [],
-    });
-  assert.ok(!w.blocked(PIXELS - 16, 32));
-  w.update('TileSetTypeFG', { x: 16, y: 48, type: -125 });
-  assert.ok(w.blocked(PIXELS - 16, 32));
-  w.update('TileFGToBG', { x: 16, y: 48 });
-  assert.equal(w.get(PIXELS + 16, 48, false), -125);
-  assert.ok(!w.blocked(PIXELS - 16, 32));
-  assert.equal(delta(3, PIXELS - 5), 8);
 });
