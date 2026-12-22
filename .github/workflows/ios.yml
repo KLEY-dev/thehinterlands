@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
@@ -40,7 +40,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.robovm/cache
-          key: robovm-2.3.23-xcode16-intel-${{ hashFiles('ios/build.gradle', 'ios/robovm.xml') }}
+          key: robovm-2.3.27-xcode26-arm64-${{ hashFiles('ios/build.gradle', 'ios/robovm.xml') }}
       - name: Compile for iPhone
         run: bash ios/build-mac.sh 2>&1 | tee output.log
         shell: bash

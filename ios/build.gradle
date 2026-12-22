@@ -1,6 +1,6 @@
 buildscript {
     repositories { mavenCentral() }
-    dependencies { classpath 'com.mobidevelop.robovm:robovm-gradle-plugin:2.3.23' }
+    dependencies { classpath 'com.mobidevelop.robovm:robovm-gradle-plugin:2.3.27' }
 }
 apply plugin: 'java'
 apply plugin: 'robovm'
@@ -18,8 +18,8 @@ sourceSets.main.java {
 def gdx = '1.9.11'
 dependencies {
     implementation files('build/portable/game.jar')
-    implementation 'com.mobidevelop.robovm:robovm-rt:2.3.23'
-    implementation 'com.mobidevelop.robovm:robovm-cocoatouch:2.3.23'
+    implementation 'com.mobidevelop.robovm:robovm-rt:2.3.27'
+    implementation 'com.mobidevelop.robovm:robovm-cocoatouch:2.3.27'
     implementation "com.badlogicgames.gdx:gdx-backend-robovm:$gdx"
     ['gdx', 'gdx-box2d', 'gdx-freetype'].each { module ->
         implementation "com.badlogicgames.gdx:${module}:$gdx"
