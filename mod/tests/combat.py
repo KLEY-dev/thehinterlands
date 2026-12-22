@@ -166,6 +166,18 @@ def exercise(first, second, codec, assets):
         assert (to, kind, m.health) == (1, "PlayerStats", 100)
         strike(50)
         assert victim.health == 100 and victim.invincible_respawned
+        # /kill must work even during the post-respawn protection window.
+        victim.shield_active = j.JBoolean(True)
+        victim.Damage(-1, j.JByte(-122))
+        victim.Damage(-1, j.JByte(-122))
+        assert victim.health == 0 and victim.state == 3 and victim.deaths == 2
+        replies = flush(b)
+        deaths = [m for to, kind, m in replies if kind == "PlayerDied"]
+        assert len(deaths) == 1 and deaths[0].cause_of_death == -122
+        assert deaths[0].id_damager == 0 and remote.kills == 1
+        victim.SetAlive()
+        flush(b)
+        victim.shield_active = j.JBoolean(False)
         print(
             "JVM PvP: private message, projectile, respawn, pushes, shield, invincibility, block, armor, damage, HP, death and scores passed"
         )
@@ -233,7 +245,7 @@ def exercise(first, second, codec, assets):
             assert victim.health == hp and not mob.hit_a_player
             replies = flush(b)
             assert replies[0][1] == "PlayerStats" and replies[0][2].health == hp
-        assert victim.state == 3 and victim.deaths == 2
+        assert victim.state == 3 and victim.deaths == 3
         assert replies[-1][1] == "PlayerDied" and replies[-1][2].cause_of_death == -128
         assert replies[-1][2].id_damager == 0
         print(

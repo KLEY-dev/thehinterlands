@@ -1,4 +1,4 @@
-import { TILE, chunkId } from './terrain.js';
+import { TILE, chunkId, wrap } from './terrain.js';
 // Signed item IDs in the 0.449 asset table. Empty slots are 'nothing', count 1.
 export const NOTHING = -32768;
 export const item = (offset) => NOTHING + offset;
@@ -97,17 +97,24 @@ export class ObjectsInWorld {
       if (label) p.send('SignText', { sign_id: id, text: label });
     }
   }
-  canUse(p, { type, x, y }) {
+  canUse(p, { type, x, y }, contents = false) {
     const w = this.world;
-    if (!w.canUse(p, x, y)) return false;
-    // Recheck all four tiles on every chest operation. A claim or editor
-    // grant can change after placement while another player has it open.
-    return (
-      type !== CHEST ||
-      (w.canUse(p, x + TILE, y) &&
-        w.canUse(p, x, y + TILE) &&
-        w.canUse(p, x + TILE, y + TILE))
-    );
+    if (type !== CHEST) return w.canUse(p, x, y);
+    // PlayerUpdateUDP and ItemPlaceInWorld carry bottom-left pixels. The
+    // standing player is 1.5 tiles wide. Use the midpoint between the feet,
+    // never just a sprite edge overlapping the chest through a wall.
+    const onChest =
+      contents &&
+      wrap(p.profile.x + 0.75 * TILE - x) < 2 * TILE &&
+      p.profile.y >= y &&
+      p.profile.y < y + 2 * TILE;
+    // Recheck all four tiles for every transfer and outgoing update. The
+    // exception never permits building, breaking or using unloaded chunks.
+    for (const tx of [x, x + TILE])
+      for (const ty of [y, y + TILE])
+        if (!(onChest ? w.canReach(p, tx, ty) : w.canUse(p, tx, ty)))
+          return false;
+    return true;
   }
   receive(p, kind, d) {
     const w = this.world;
@@ -139,7 +146,13 @@ export class ObjectsInWorld {
       return;
     }
     const [row] = this.sql.exec('SELECT * FROM fixtures WHERE id=?', id);
-    if (!row || !this.canUse(p, row)) return;
+    const contents = kind.startsWith('Chest') && d.chest_id === id;
+    if (!row || !this.canUse(p, row, contents)) {
+      if (contents && p.chest === id) p.chest = null;
+      if (kind === 'ChestRequestItems' && row?.type === CHEST)
+        p.notice('Stand directly on the chest to open it in a protected quad.');
+      return;
+    }
     const { type, chunk, x, y } = row;
     if (kind === 'WorldItemRemove') {
       if (
@@ -231,7 +244,7 @@ export class ObjectsInWorld {
     if (kind === 'ChestMoveItem')
       Object.assign(packet, { src_pos: d.src_pos, dest_pos: d.dest_pos });
     for (const other of w.online)
-      if (other !== p && other.chest === id && this.canUse(other, row))
+      if (other !== p && other.chest === id && this.canUse(other, row, true))
         other.send(kind, packet);
   }
 }

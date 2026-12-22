@@ -1,6 +1,6 @@
 import { Inventory } from './inventory.js';
 import { item } from './objects.js';
-import { cleanShots } from './combat.js';
+import { cleanShots, killSelf } from './combat.js';
 import { action } from './actions.js';
 import { Plants } from './plants.js';
 import { ObjectsInWorld } from './objects.js';
@@ -104,7 +104,7 @@ export class World {
       }
     }
   }
-  canUse(p, x, y) {
+  canReach(p, x, y) {
     if (!Number.isSafeInteger(x)) return false;
     x = wrap(x);
     if (
@@ -115,7 +115,12 @@ export class World {
       return false;
     const tx = Math.floor(x / TILE),
       ty = Math.floor(y / TILE);
-    if (!p.loaded.has(chunkId(tx, ty))) return false;
+    return p.loaded.has(chunkId(tx, ty));
+  }
+  canUse(p, x, y) {
+    if (!this.canReach(p, x, y)) return false;
+    const tx = Math.floor(wrap(x) / TILE),
+      ty = Math.floor(y / TILE);
     const claim = this.claimAt(Math.floor(tx / LEAF), Math.floor(ty / LEAF));
     return (
       !claim ||
@@ -565,6 +570,11 @@ export class World {
   }
   chat(p, text) {
     if (typeof text !== 'string' || !text.trim() || text.length > 365) return;
+    if (/^\/kill(?:\s|$)/i.test(text.trim())) {
+      if (text.trim().toLowerCase() !== '/kill')
+        return notice(p, 'Usage: /kill (your own character only).');
+      return killSelf(this, p);
+    }
     const command = /^\/(accept|deny)\s+(.+)$/i.exec(text);
     if (command) {
       const target = this.online.find(
@@ -580,7 +590,7 @@ export class World {
     } else if (text === '/helpworld')
       notice(
         p,
-        'Choose a color in Social. Owners: /accept Name or /deny Name. /online lists players.',
+        'Choose a color in Social. Owners: /accept Name or /deny Name. /online lists players. /kill kills your character and drops items.',
       );
     else if (text === '/online')
       notice(p, this.online.map((o) => o.profile.name).join(', '));

@@ -345,41 +345,46 @@ game.write_text(
 
 # Only the Cloud server can authorize a visitor standing on a claimed chest.
 # Keep vanilla's ownership check for LAN/offline and every non-chest action.
-aliases['Interact'] = 'Lcom/ackmi/the_hinterlands/ui/InteractWithWorldUI;'
-interact = root / 'ui/InteractWithWorldUI.smali'
-check = '''.line 1358
-    invoke-virtual {p0}, @Interact->InOwnedTileCantInteract()Ljava/lang/Boolean;'''
-request = '''.line 1361
-    iget-object v5, p0, @Interact->client_network_helper:@Handler'''
+aliases["Interact"] = "Lcom/ackmi/the_hinterlands/ui/InteractWithWorldUI;"
+interact = root / "ui/InteractWithWorldUI.smali"
+check = """.line 1358
+    invoke-virtual {p0}, @Interact->InOwnedTileCantInteract()Ljava/lang/Boolean;"""
+request = """.line 1361
+    iget-object v5, p0, @Interact->client_network_helper:@Handler"""
 text = replace(
     interact.read_text(),
     check,
-    '''iget-object v5, p0, @Interact->client_network_helper:@Handler
+    """iget-object v5, p0, @Interact->client_network_helper:@Handler
     if-eqz v5, :vanilla_chest
     iget-object v5, v5, @Handler->client:@Client
     if-eqz v5, :vanilla_chest
     iget-object v5, v5, @Client->cloud:@Cloud
     if-nez v5, :request_chest
     :vanilla_chest
-    ''' + check,
+    """ + check,
 )
-interact.write_text(replace(text, request, ':request_chest\n    ' + request))
+interact.write_text(replace(text, request, ":request_chest\n    " + request))
 
 # Vanilla /kill calls ordinary Damage, which can be absorbed by spawn
 # protection or a shield. Mark only that local call (not /hurt or PvP)
 # and enter the original lethal-hit path with exactly the remaining HP.
-file('Chat').write_text(replace(
-    file('Chat').read_text(),
-    '''iget-short v0, p1, @Player->health:S
+file("Chat").write_text(
+    replace(
+        file("Chat").read_text(),
+        """iget-short v0, p1, @Player->health:S
 
     mul-int/lit8 v0, v0, 0xa
 
-    invoke-virtual {p1, v0, v4}, @Player->Damage(IB)V''',
-    '''const/4 v0, -0x1
-    invoke-virtual {p1, v0, v4}, @Player->Damage(IB)V''',
-))
-entry = '.method public Damage(IB)V\n    .locals 7'
-player = replace(file('Player').read_text(), entry, entry + '''
+    invoke-virtual {p1, v0, v4}, @Player->Damage(IB)V""",
+        """const/4 v0, -0x1
+    invoke-virtual {p1, v0, v4}, @Player->Damage(IB)V""",
+    )
+)
+entry = ".method public Damage(IB)V\n    .locals 7"
+player = replace(
+    file("Player").read_text(),
+    entry,
+    entry + """
     const/16 v0, -0x7a
     if-ne p2, v0, :ordinary_damage
     const/4 v0, -0x1
@@ -394,6 +399,7 @@ player = replace(file('Player').read_text(), entry, entry + '''
     const/4 v3, 0x0
     const/4 v4, 0x1
     goto/16 :apply_damage
-    :ordinary_damage''')
-anchor = '.line 7543\n    :cond_8'
-file('Player').write_text(replace(player, anchor, anchor + '\n    :apply_damage'))
+    :ordinary_damage""",
+)
+anchor = ".line 7543\n    :cond_8"
+file("Player").write_text(replace(player, anchor, anchor + "\n    :apply_damage"))

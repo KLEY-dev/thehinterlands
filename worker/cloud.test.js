@@ -445,7 +445,9 @@ test('claim boundary protects trees and storage; grass grows and pickups resolve
   assert.equal(w.terrain.get(357, 351, true), -126);
   owner.send('ItemPlaceInWorld', { ...spawn, type: -32708 });
   const id = owner.packets('ItemPlaceInWorld')[0].id;
+  guest.send('PlayerUpdateUDP', { ...spawn, x: spawn.x - TILE });
   guest.send('ChestRequestItems', { chest_id: id });
+  guest.send('PlayerUpdateUDP', spawn);
   guest.send('WorldItemRemove', { id });
   assert.equal(guest.packets('ChestSendItems').length, 0);
   assert.equal(owner.packets('WorldItemRemove').length, 0);
@@ -1007,6 +1009,129 @@ test('a dropped stack transfers once to another live player, not the dead player
   assert.equal(recipient.bag.state.slots.find(([id]) => id === item(3))[1], 20);
 });
 
+test('workerd: visitors only see claimed chest updates while standing on it', async (t) => {
+  const mf = runtime(true);
+  t.after(() => mf.dispose());
+  const owner = await login(mf, pair(), 'Builder');
+  const visitor = await login(mf, pair(), 'Visitor');
+  owner.send('QuadOwnClaim', { x_pos: 6, y_pos: 13 });
+  await visitor.wait('OwnedQuadNetwork');
+  const pos = { x: 8960, y: 18624 };
+  owner.send('ItemPlaceInWorld', { ...pos, type: item(60) });
+  const chest = { chest_id: (await visitor.wait('ItemPlaceInWorld')).id };
+  owner.send('ChestRequestItems', chest);
+  await owner.wait('ChestSendItems');
+  visitor.send('ChestRequestItems', chest);
+  await visitor.wait('NetText2', (m) => m.text.includes('Stand directly'));
+  assert.ok(!has(visitor, 'ChestSendItems'));
+  visitor.send('PlayerUpdateUDP', pos);
+  visitor.send('ChestRequestItems', chest);
+  await visitor.wait('ChestSendItems');
+  owner.send('ChestAddItem', {
+    ...chest,
+    chest_pos: 0,
+    item_num: item(1),
+    item_count: 2,
+  });
+  await visitor.wait('ChestAddItem');
+  visitor.send('PlayerUpdateUDP', { ...pos, x: pos.x - TILE });
+  await barrier(visitor, owner);
+  owner.send('ChestRemoveAll', chest);
+  await barrier(owner, visitor);
+  assert.ok(!has(visitor, 'ChestRemoveAll'));
+  owner.socket.close();
+  visitor.socket.close();
+});
+
+test('claimed chest checks feet for each operation across the world seam', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const x = PIXELS - TILE,
+    y = 556 * TILE;
+  world.move(p, { x, y }, Date.now());
+  send('ItemPlaceInWorld', { x, y, type: item(60) });
+  world.sql.exec("INSERT INTO claims VALUES(0,12,'other','Owner','[]')");
+  const chest = { chest_id: 1 };
+  const open = () => send('ChestRequestItems', chest);
+  const views = () =>
+    out.filter((m) => m.startsWith('ChestSendItems\n')).length;
+  const stand = (dx, dy) =>
+    send('PlayerUpdateUDP', { x: x + dx - 24, y: y + dy });
+  // Even one pixel outside is too far; a sprite edge does not count.
+  for (const [dx, dy] of [
+    [-1, 0],
+    [64, 0],
+    [0, -1],
+    [0, 64],
+  ]) {
+    stand(dx, dy);
+    open();
+  }
+  assert.equal(views(), 0);
+  stand(0, 0);
+  open();
+  assert.equal(views(), 1);
+  send('WorldItemRemove', { id: 1, chest_id: 1 });
+  assert.equal(world.sql.exec('SELECT * FROM fixtures').length, 1);
+  send('ChestAddItem', {
+    ...chest,
+    chest_pos: 0,
+    item_num: item(22),
+    item_count: 4,
+  });
+  assert.equal(p.bag.has(item(22)), false);
+  stand(64, 0);
+  send('ChestRemoveAll', chest);
+  assert.equal(p.bag.has(item(22)), false);
+  assert.equal(p.chest, null);
+  stand(63, 63);
+  open();
+  assert.equal(views(), 2);
+  send('ChestRemoveAll', chest);
+  assert.equal(p.bag.has(item(22)), true);
+  p.loaded.delete(12 * 16);
+  open();
+  assert.equal(views(), 2);
+});
+
+test('/kill is self-only, drops once and uses the normal respawn path', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const messages = [];
+  const other = world.connect({ send: (msg) => messages.push(msg) });
+  world.receive(other, frame('Login', {}));
+  world.receive(other, frame('Login', response(pair(), 'Other', other.nonce)));
+  const chat = (text) => send('NetText2', { text, id: other.id });
+  chat('/kill Other');
+  assert.ok(!p.dead && !other.dead);
+  send('PlayerStats', { health: 75, hunger: 80, breath: 60 });
+  p.chest = 42;
+  chat('/kill');
+  const drops = world.life.drops.size;
+  assert.ok(drops > 0);
+  chat('/kill');
+  send('PlayerDied', { cause_of_death: -122 });
+  assert.equal(world.life.drops.size, drops);
+  assert.equal(p.chest, null);
+  assert.equal(p.profile.deaths, 1);
+  assert.equal(other.profile.kills, 0);
+  assert.ok(p.dead && !other.dead);
+  for (const list of [out, messages]) {
+    const deaths = list.filter((m) => m.startsWith('PlayerDied\n'));
+    assert.deepEqual(deaths, [
+      frame('PlayerDied', { id: p.id, cause_of_death: -122, id_damager: 0 }),
+    ]);
+    assert.ok(
+      list.some(
+        (m) =>
+          m.startsWith('PlayerStats\n') &&
+          JSON.parse(m.split('\n')[1]).health === 0,
+      ),
+    );
+  }
+  send('PlayerStats', { health: 100, hunger: 100, breath: 100 });
+  assert.equal(p.dead, false);
+  assert.equal(p.respawn, null);
+});
+
 test('a cross-claim chest rechecks all four tiles after editor access changes', async (t) => {
   const { world, p, send, out } = await localGame(t);
   // x=263 is the last tile in column 5. The chest extends into column 6.
@@ -1021,6 +1146,7 @@ test('a cross-claim chest rechecks all four tiles after editor access changes', 
   send('ChestRequestItems', { chest_id: 1 });
   assert.equal(out.filter((m) => m.startsWith('ChestSendItems\n')).length, 1);
   world.sql.exec('UPDATE claims SET editors=?', JSON.stringify([p.key]));
+  send('ChestRequestItems', { chest_id: 1 });
   send('ChestAddItem', add);
   send('ChestRequestItems', { chest_id: 1 });
   const data = JSON.parse(out.at(-1).split('\n')[1]);
