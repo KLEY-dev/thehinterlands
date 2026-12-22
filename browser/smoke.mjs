@@ -10,7 +10,7 @@ const url = new URL('https://1vcian.me/Vetro/app/');
 url.search = new URLSearchParams({
   embed: '1',
   cpus: '2',
-  profile: 'phone-light',
+  profile: 'tablet-light',
   app: app.id,
   catalog,
   net: 'offline',
@@ -31,6 +31,9 @@ const report = (s) =>
         .replace(/[\r\n%]/g, ' ')
         .slice(0, 340),
   );
+let issues=0;
+page.on('console',msg=>{if(msg.type()==='error' && /vetro: disk|CORS|Content-Range/i.test(msg.text()) && issues++<5)report(msg.text())});
+page.on('response',res=>{if(res.url().endsWith('.img') && res.status()!==206 && issues++<5)report('guest disk status: '+res.status()+' '+new URL(res.url()).pathname)});
 try {
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const sh = (cmd) =>
@@ -38,7 +41,7 @@ try {
       async (command) => {const r=await window.vetroAndroid.shell(command);return r.stdout+r.stderr},
       cmd,
     );
-  let retries = 0;
+
   const start = Date.now();
   let ready = false;
   while (Date.now() - start < 480000) {
