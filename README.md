@@ -1,6 +1,8 @@
-# The HinterLands 0.449 — Cloud v1 test build
+# The HinterLands 0.449
 
-`Hinterlands-0.449-Cloud-v1.apk` adds a **Workers-only** multiplayer mode and keeps the Territories v2 LAN patch. The original APK and Territories v2 cannot join the cloud world. The cloud build uses the same test signing certificate as Territories v2. Back up first and update in place if possible; **do not clear app data or uninstall v2** if you want to retain its device key. Test on a spare device first.
+**[Download Hinterlands.apk](./Hinterlands.apk?raw=true)** — the only APK to install for both Cloudflare multiplayer and LAN. Future updates replace this file.
+
+This is the same build previously called `Hinterlands-0.449-Cloud-v1.apk`. If you already installed it, no reinstall is needed. If you have Territories v2, back up your saves and update in place. **Do not uninstall or clear app data** if you want to retain your device key. The original game and Territories v2 cannot join the cloud world.
 
 ## Deploy the server
 
@@ -25,11 +27,11 @@ There is one new shared `main` world, independent of LAN saves. Try mining, plac
 
 ## Test signing and LAN compatibility
 
-`Hinterlands-0.449-Territories-v2.apk` is signed with a local test certificate, not the original developer's key. **Back up saves before uninstalling anything.** Android won't install it over a differently signed copy. Use a spare device or emulator for testing. For updates, build and sign with your own consistent key from the start. The test key is not in the repository.
+`Hinterlands.apk` is signed with a local test certificate, not the original developer's key. **Back up saves before uninstalling anything.** Android won't install it over a differently signed copy. Use a spare device or emulator for testing. For updates, build and sign with your own consistent key from the start. The test key is not in the repository.
 
 ## LAN / phone-hosted games
 
-Use **v2 on the host and every player** (Android 6.0+). This changes the in-app host, not independent servers. The test build uses the same APK signing certificate as Territories v1. That certificate is separate from the player keys.
+Use **Hinterlands.apk on the host and every player** (Android 6.0+). This changes the in-app host, not independent servers. The test build uses the same APK signing certificate as Territories v1. That certificate is separate from the player keys.
 
 **Upgrade:** Back up first. V1's random IDs cannot prove ownership. V2 uses a separate host preference namespace. Old records are not imported or enforced; reclaim land and re-form teams with trusted players before reopening an existing world.
 
@@ -46,6 +48,8 @@ The private key stays on the device. Characters on the same install share one id
 - Selecting an occupied color sends a request if the owner is online. In public chat the owner enters `/accept Blue Fox` or `/deny Blue Fox`, replacing `Blue Fox` with the full character name shown. Names are matched case-insensitively, including spaces. If two online players match, neither is selected. Only the verified owner can decide a pending request. Requests are not saved; retry after disconnecting. Approved membership is saved.
 
 ## Build
+
+The unmodified 0.449 APK is preserved byte-for-byte as `mod/input/original.bin` for the patcher and tests only. Do not install it.
 
 Use Python 3.11+, Java, Apktool **2.4.1** (the patch matches this disassembly), and Android SDK `apksigner`. Run from the repository root. Keep your keystore outside the repo.
 
