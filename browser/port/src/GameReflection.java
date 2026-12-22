@@ -5,6 +5,8 @@ import org.teavm.extension.spi.reflection.SimpleReflectionPolicy;
 /** Preserve data members used by the game's JSON loaders, not arbitrary methods. */
 public final class GameReflection extends SimpleReflectionPolicy {
     @Override protected void setup() {
+        selectClass("java.util.ArrayList").foundByName()
+            .reflectableMethods(method -> method.isConstructor() && withParameterCount(0).test(method));
         selectClasses(type -> type.name().startsWith("com.esotericsoftware.kryo.serializers."))
             .foundByName()
             .reflectableMethods(method -> method.isConstructor());

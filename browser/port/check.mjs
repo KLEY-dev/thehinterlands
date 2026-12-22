@@ -62,15 +62,49 @@ try {
   if ((await physics).text() !== reference)
     throw Error('APK physics vector mismatch');
   log('12 JVM and browser knockback vectors match');
-  await page.goto(url);
+  await page.goto(url + '?check');
   try {
     if (!messages.has('HinterLands: menu initialized'))
       await page.waitForEvent('console', {
         predicate: (m) => m.text() === 'HinterLands: menu initialized',
         timeout: 45000,
       });
-  } finally {
+    await page.waitForTimeout(2200);
     await page.screenshot({ path: 'menu.png' });
+    const tap = async (x, y) => {
+      await page.mouse.click(x, y, { delay: 200 });
+      await page.waitForTimeout(900);
+    };
+    // Touch the real APK controls, never set game state through the test hook.
+    await tap(480, 362); // Single Player
+    await tap(528, 438); // Play Game
+    await tap(473, 547); // Create
+    await tap(915, 555); // Save character
+    await tap(915, 555); // Select character
+    await tap(479, 202); // Create World
+    await page.locator('#text_input input').first().fill('Forest');
+    await tap(603, 355);
+    await page.waitForTimeout(4000);
+    await tap(916, 555);
+    await page.waitForFunction(
+      () => window.playerPosition?.x > 0 && window.playerPosition.y > 0,
+      null,
+      { timeout: 45000 },
+    );
+    await page.waitForTimeout(5500);
+    const before = await page.evaluate(() => window.playerPosition);
+    await page.mouse.move(90, 505);
+    await page.mouse.down();
+    await page.mouse.move(154, 505, { steps: 5 });
+    await page.waitForTimeout(1500);
+    await page.mouse.up();
+    const after = await page.evaluate(() => window.playerPosition);
+    log(`APK joystick: ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
+    if (before.x === after.x) throw Error('No player motion detected');
+    if ([...messages].some((m) => m.includes('KryoException')))
+      throw Error('Serialization failed');
+  } finally {
+    await page.screenshot({ path: 'world.png' });
   }
 } finally {
   await browser.close();

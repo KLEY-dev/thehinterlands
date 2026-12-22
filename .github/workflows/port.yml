@@ -67,6 +67,7 @@ jobs:
           path: |
             browser/port/build/dist
             menu.png
+            world.png
       - name: Collect browser runtime for local compatibility checks
         if: always() && hashFiles('browser/port/build/dist/webapp/game.js') != ''
         run: |
