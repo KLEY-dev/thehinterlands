@@ -1,0 +1,49 @@
+name: iOS test build
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/f5da637d-thehinterlands']
+    paths: ['ios/**', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Prepare translation tools
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://registry.npmjs.org/apktool-jar/-/apktool-jar-2.4.1.tgz -o tool.tgz
+          echo '65accb583cf50fea0f6990dd92ba6d4d9129945c7c1805a30d3594b75e071dd7  tool.tgz' | shasum -a 256 -c -
+          tar xzf tool.tgz package/bin/apktool_2.4.1.jar
+          echo "APKTOOL=$PWD/package/bin/apktool_2.4.1.jar" >> "$GITHUB_ENV"
+          ref=6364dfb30f7862873b84ec5fad1d1286c526ba0b
+          curl -fsSL "https://codeload.github.com/Storyyeller/enjarify/zip/$ref" -o enjarify.zip
+          unzip -q enjarify.zip
+          echo "PYTHONPATH=$PWD/enjarify-$ref" >> "$GITHUB_ENV"
+      - name: Compile for iPhone
+        run: bash ios/build-mac.sh
+      - name: Encrypt unsigned build for private download
+        run: |
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes-256-gcm -outform DER -in ios/build/robovm/Hinterlands.ipa -out Hinterlands.ipa.cms ios/recipient.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-encrypted
+          path: Hinterlands.ipa.cms
+          if-no-files-found: error
+          retention-days: 1
