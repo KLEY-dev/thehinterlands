@@ -12,7 +12,7 @@ if ! command -v gradle >/dev/null; then
     echo 'Potrzebny jest Gradle 8.x w PATH.' >&2
     exit 1
 fi
-gradle --no-daemon --stacktrace -Probovm.iosSkipSigning=true createIPA 2>&1 | tee build-ios.log
+gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx5g --max-workers=3 --stacktrace -Probovm.iosSkipSigning=true createIPA 2>&1 | tee build-ios.log
 ipa=$(find build/robovm -name '*.ipa' -type f -print -quit)
 if [[ -z "$ipa" ]]; then
     echo 'Nie znaleziono IPA. Sprawdź build-ios.log.' >&2
