@@ -1,9 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
+import { admin } from './admin.js';
 import { World } from './world.js';
 
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/admin' || url.pathname === '/admin/restart')
+      return admin(request, env, url);
     if (request.method !== 'GET')
       return new Response('GET only', { status: 405 });
     if (!['/', '/health', '/play'].includes(url.pathname))
@@ -32,10 +35,32 @@ export class HinterlandsWorld extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
   }
+  restart(legacy) {
+    const old = this.world;
+    const players = old.online;
+    // No await between checkpoint and swap. If saving or loading fails,
+    // leave the existing sessions running rather than kicking players.
+    const fresh = this.ctx.storage.transactionSync(() => {
+      for (const p of players) old.save(p);
+      old.saveClock();
+      return new World(this.sql, legacy);
+    });
+    clearInterval(this.timer);
+    this.timer = null;
+    this.world = fresh;
+    for (const session of old.sessions)
+      session.end(4010, 'World restarted. Rejoin.');
+    return Response.json(
+      { world: legacy ? 'legacy' : 'classic', disconnected: players.length },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   fetch(request) {
     const url = new URL(request.url);
     const legacy = url.searchParams.get('world') === 'legacy';
     this.world ??= new World(this.sql, legacy);
+    if (url.pathname === '/admin/restart' && request.method === 'POST')
+      return this.restart(legacy);
     if (url.pathname !== '/play')
       return Response.json(
         {
@@ -59,15 +84,20 @@ export class HinterlandsWorld extends DurableObject {
       return new Response('World full', { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
-    const session = this.world.connect(server);
+    const world = this.world;
+    const session = world.connect(server);
 
     const timeout = setTimeout(() => {
       if (!session.profile) end(4001, 'Login timeout');
     }, 60000);
     const end = (code, reason) => {
+      if (!world.sessions.has(session)) return;
       clearTimeout(timeout);
-      this.world.leave(session);
-      if (!this.world.online.length) {
+      // Restart already checkpointed the old world. Late socket events must
+      // not save stale coordinates or stop the replacement simulation.
+      if (world === this.world) world.leave(session);
+      else world.sessions.delete(session);
+      if (world === this.world && !world.online.length) {
         clearInterval(this.timer);
         this.timer = null;
       }
@@ -77,12 +107,14 @@ export class HinterlandsWorld extends DurableObject {
         /* peer already closed */
       }
     };
+    session.end = end;
     server.addEventListener('message', (event) => {
+      if (!world.sessions.has(session)) return;
       try {
-        this.world.receive(session, event.data);
+        world.receive(session, event.data);
         if (session.profile) {
           clearTimeout(timeout);
-          this.timer ??= setInterval(() => this.world.tick(), 100);
+          this.timer ??= setInterval(() => world.tick(), 100);
         }
       } catch (error) {
         console.warn('World message rejected', error.name);

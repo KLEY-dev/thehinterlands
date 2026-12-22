@@ -23,6 +23,14 @@ The project root contains the complete Worker project; there is no phone host, V
 3. Check the deployment log for **WORLDS → HinterlandsWorld**, a SQLite-backed Durable Object created by the v1 migration. Do not delete the namespace or reset the migration when updating. Check Settings → Domains & Routes and enable `thehinterlands.enclave-empire.workers.dev` if still disabled (`workers_dev` is true in the config).
 4. Visit https://thehinterlands.enclave-empire.workers.dev/health and check `protocol: cloud-4`, `inventory: world-account-character`, `deathDrops: true`, `capacity: 8` and `passwordRequired`. The public health endpoint has no player keys or passwords. The game uses `wss://thehinterlands.enclave-empire.workers.dev/play`, not HTTP polling or a raw TCP port.
 
+## Restart a hosted world (optional, host only)
+
+The restart control is **disabled by default**. In Cloudflare → Workers & Pages → `thehinterlands` → Settings → Variables and Secrets, add a **Secret** named `RESTART_TOKEN`. Use a password manager to generate a random 48-character alphanumeric value (accepted: 32–256 visible ASCII characters without spaces). Never reuse `WORLD_PASSWORD`, commit the token or give it to players. Remove the secret to disable the control. Changing Worker settings can itself require a deployment; schedule that separately.
+
+Once this Worker and secret are deployed, open `https://thehinterlands.enclave-empire.workers.dev/admin` over HTTPS. Select **Classic** (`cloud`) or **Legacy** (`cloud-old`), enter the restart token, acknowledge disconnections, press **Restart selected world**, then confirm. Opening or refreshing the page does not restart anything. A 404 means the control is unavailable; a 403 means the token was rejected.
+
+This restarts one **game world**, not the Cloudflare infrastructure. It saves current player positions and game time, reloads from the same SQLite database, and disconnects that world's clients, including pending logins. Rejoin normally. Builds, claims, inventories and chests persist. **Pick up loose items (including death drops) first**: drops, mobs, projectiles and pending requests are temporary. The other world stays online. No APK change is needed.
+
 ## Join and test
 
 Open **Multiplayer → Server Lists**, select **HinterLands Cloud** and tap **Connect**. The local bookmark does not require the original master server. Refresh checks `/health` over HTTPS for player count, capacity, password prompt and request time. Until the check succeeds the row has placeholder values (0/8, 0 ms, unlocked); the Worker still enforces its password. Turn off hide-empty/full/password filters if necessary. If the server is locked and the check fails, use direct join.

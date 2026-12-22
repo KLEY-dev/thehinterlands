@@ -80,7 +80,7 @@ function supplies(p) {
     ].map((i) => [i - 32768, 20]),
   );
 }
-function runtime(stocked = false) {
+function runtime(stocked = false, bindings = {}) {
   return new Miniflare({
     modules: true,
     modulesRules: [{ type: 'ESModule', include: ['**/*.js'] }],
@@ -100,7 +100,7 @@ function runtime(stocked = false) {
     durableObjects: {
       WORLDS: { className: 'HinterlandsWorld', useSQLite: true },
     },
-    bindings: { WORLD_PASSWORD: 'private' },
+    bindings: { WORLD_PASSWORD: 'private', ...bindings },
   });
 }
 
@@ -1678,3 +1678,88 @@ test('livestock walk with the original rectangle and fixed steps, jump at walls 
   life.walkStock(chicken, 0.02);
   assert.equal(chicken.x, 0.25);
 });
+
+test('workerd: restart is disabled by default and cannot reuse the join password', async (t) => {
+  for (const bindings of [
+    {},
+    { RESTART_TOKEN: 'short' },
+    { RESTART_TOKEN: 'a'.repeat(32), WORLD_PASSWORD: 'a'.repeat(32) },
+  ]) {
+    const mf = runtime(false, bindings);
+    t.after(() => mf.dispose());
+    assert.equal(
+      (await mf.dispatchFetch('https://example.test/admin')).status,
+      404,
+    );
+    assert.equal(
+      (
+        await mf.dispatchFetch(
+          'https://example.test/admin/restart?world=classic',
+          { method: 'POST' },
+        )
+      ).status,
+      404,
+    );
+  }
+});
+
+test(
+  'workerd: confirmed host restart saves positions, closes pending logins and isolates worlds',
+  { timeout: 15000 },
+  async (t) => {
+    const token = 'test-only-restart-token-'.repeat(2);
+    const mf = runtime(false, { RESTART_TOKEN: token });
+    t.after(() => mf.dispose());
+    const url = 'https://example.test/admin';
+    const page = await mf.dispatchFetch(url);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.ok(!html.includes(token));
+    new Function(html.match(/<script[^>]*>([^]*?)<\/script>/)[1]);
+    const key = pair();
+    const classic = await login(mf, key, 'Host');
+    const pending = await open(mf);
+    const legacy = await login(mf, pair(), 'Other', endpoint + '?world=legacy');
+    const feet = { x: 270 * TILE + 16, y: 578 * TILE };
+    classic.send('PlayerUpdateUDP', feet);
+    classic.send('QuadOwnClaim', { x_pos: 6, y_pos: 13 });
+    await classic.wait('OwnedQuadNetwork');
+    const restart = (secret, world = 'classic', confirm = 'classic') =>
+      mf.dispatchFetch(url + '/restart?world=' + world, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + secret,
+          'X-Confirm-Restart': confirm,
+        },
+      });
+    assert.equal(
+      (await mf.dispatchFetch(url + '/restart?world=classic')).status,
+      405,
+    );
+    assert.equal((await restart('private')).status, 403);
+    assert.equal((await restart('x'.repeat(token.length))).status, 403);
+    assert.equal((await restart(token, 'legacy')).status, 400);
+    assert.equal((await restart(token, 'other', 'other')).status, 400);
+    const close = ({ socket }) =>
+      new Promise((resolve) =>
+        socket.addEventListener('close', (e) => resolve(e.code), {
+          once: true,
+        }),
+      );
+    const closed = Promise.all([close(classic), close(pending)]);
+    const result = await restart(token);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), {
+      world: 'classic',
+      disconnected: 1,
+    });
+    assert.deepEqual(await closed, [4010, 4010]);
+    const after = await login(mf, key, 'Host');
+    assert.deepEqual(await after.wait('PlayerPosInitial'), feet);
+    assert.equal((await after.wait('OwnedQuadNetwork')).owner_name, 'Host');
+    legacy.send('NetText2', { text: '/online' });
+    await legacy.wait('NetText2', (m) => m.text.includes('Other'));
+    after.socket.close();
+    legacy.socket.close();
+  },
+);
