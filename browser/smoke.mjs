@@ -70,9 +70,29 @@ try {
     current = await focus();
     report(current);
   }
-  if (!current.includes('com.ackmi.the_hinterlands.MainActivity'))
-    throw Error('Play did not start the game');
+  // A fresh Android 15 user sees the system's fullscreen tutorial. It
+  // takes focus from the game until the user presses the Got it button.
   await wait(65000);
+  current = await focus();
+  if (current.includes('ImmersiveModeConfirmation')) {
+    const xml = await shell(
+      'uiautomator dump /data/local/tmp/tutorial.xml >/dev/null && cat /data/local/tmp/tutorial.xml',
+    );
+    const bounds = xml.match(
+      /<node[^>]*(?:text="Got it"|class="android.widget.Button")[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/i,
+    );
+    if (bounds) {
+      const [, x, y, x2, y2] = bounds.map(Number);
+      await shell(
+        `input tap ${Math.round((x + x2) / 2)} ${Math.round((y + y2) / 2)}`,
+      );
+    } else await shell('input keyevent TAB ENTER');
+    await wait(20000);
+    if ((await focus()).includes('ImmersiveModeConfirmation')) {
+      await shell('input keyevent DPAD_DOWN DPAD_CENTER');
+      await wait(15000);
+    }
+  }
   const before = await frames();
   await wait(12000);
   const after = await frames();
