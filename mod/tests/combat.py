@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import zipfile
 import jpype as j
 
 
@@ -154,6 +155,56 @@ def exercise(first, second, codec):
         assert victim.health == 100 and victim.invincible_respawned
         print(
             "JVM PvP: private message, projectile, respawn, pushes, shield, invincibility, block, armor, damage, HP, death and scores passed"
+        )
+        [(to, kind, packet)] = exchange(0)
+        assert (to, kind, packet.state) == (2, "EnemyUpdateTCP", 8)
+        mob = C(g + "entities.mobs.EnemyTar")()
+        packet.UpdateEntity(mob)
+        mob.x = mob.y = victim.x = victim.y = 0
+        victim.width, victim.height = 48, 86.4
+        mob.width, mob.height = 70.4, 56.32
+        mob.attack_dist_x = mob.width * 0.1
+        mob.rect_attack = C("com.ackmi.basics.ui.Rectangle2")()
+        mob.rect_attack.height = mob.height * 1.5
+        mob.initDamage()
+        assert mob.damage == 20
+        mob.ANIM_ATTACKING = 1
+        mob.selectAttack(0, 0, victim)
+        assert mob.curr_anim == mob.ANIM_ATTACKING
+        with zipfile.ZipFile("mod/input/original.bin") as apk:
+            animation = json.loads(apk.read("assets/assets/animations/tar.json"))[
+                "animations"
+            ]["attack"]
+        listener = C(g + "entities.mobs.EnemyTar$1")()
+        setattr(listener, "this$0", mob)
+        event = C("com.esotericsoftware.spine.Event")()
+        event.data = C("com.esotericsoftware.spine.EventData")()
+        event.data.name = animation["events"][0]["name"]
+        victim.invincible_respawned = j.JBoolean(False)
+        victim.armor_total = 0
+        mob.hit_a_player = j.JBoolean(False)
+        victim.contact(mob)
+        assert victim.health == 100
+        # An event that misses the player must not turn into a delayed hit.
+        victim.x = 500
+        listener.event(0, event)
+        victim.contact(mob)
+        victim.x = 0
+        victim.contact(mob)
+        assert victim.health == 100
+        for hp in (80, 60, 40, 20, 0):
+            # Advance past the previous hit's invulnerability between swings.
+            victim.invincible = j.JBoolean(False)
+            listener.event(0, event)
+            victim.contact(mob)
+            assert victim.health == hp and not mob.hit_a_player
+            replies = flush(b)
+            assert replies[0][1] == "PlayerStats" and replies[0][2].health == hp
+        assert victim.state == 3 and victim.deaths == 2
+        assert replies[-1][1] == "PlayerDied" and replies[-1][2].cause_of_death == -128
+        assert replies[-1][2].id_damager == 0
+        print(
+            "Worker tar attack -> APK animation selection, event, hitbox, HP and death passed"
         )
         host.stdin.close()
         assert host.wait(timeout=5) == 0

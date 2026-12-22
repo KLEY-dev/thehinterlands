@@ -56,6 +56,28 @@ export function enemyType(
   if ((roll === 0) !== night || (y < stone && coin < 0.5)) return BAT;
   return y > stone ? TAR : y > PIXELS / 2 ? TAR + 2 : TAR + 3;
 }
+// EnemyTar.Draw loops its attack animation only in state 8. The animation's
+// enemy_attacked event arms Enemy.HitPlayer on the phone. Do not also send
+// PvP damage: the APK tests overlap again at impact and applies its own armor.
+const ATTACK = 8;
+const scatterSpeeds = [4, 8, 12, 20];
+function tarInReach(m, player) {
+  // Enemy.SetDefaults, EnemyTar.SetDefaults and Enemy.UpdateAttackBox.
+  const width = m.size * TILE * 1.1,
+    reach = width * 0.1;
+  const dx = deltaX(player.x, m.x),
+    dy = player.y - m.y;
+  const playerWidth = TILE * 2 * 0.75,
+    playerHeight = TILE * 3 * 0.9;
+  const left = dx + playerWidth / 2 < width / 2;
+  return (
+    dx + playerWidth >= (left ? -reach : 0) &&
+    dx <= width + (left ? 0 : reach) &&
+    dy + playerHeight >= 0 &&
+    dy <= width * 0.8 * 1.5
+  );
+}
+
 function nextId(map) {
   for (let id = 0; id < 128; id++) if (!map.has(id)) return id;
   throw Error('Entity limit');
@@ -79,7 +101,14 @@ export class Life {
     const type = this.world.terrain.get(tile(x), tile(y), true);
     return type !== AIR && type !== WATER && type !== LAVA;
   }
-  drop(x, y, item_type, count = 1, velocity = 0) {
+  // ServerGame.SpawnCollectible uses Collectable.vel_initials for trees and
+  // removed furniture, but not for ordinary mined tiles or player-thrown stacks.
+  scatter(x, y, type) {
+    const speed =
+      scatterSpeeds[Math.floor(Math.random() * scatterSpeeds.length)];
+    this.drop(x, y, type, 1, Math.random() < 0.5 ? -speed : speed, true);
+  }
+  drop(x, y, item_type, count = 1, velocity = 0, scattered = false) {
     if (!validItem(item_type) || !stackSize(count)) return;
     if (this.drops.size >= 256) this.removeDrop(this.drops.keys().next().value);
     const collectable_id = (this.nextDrop = (this.nextDrop + 1) % 32768);
@@ -97,7 +126,9 @@ export class Life {
       packet,
       vx: velocity,
       vy: Math.abs(velocity) / 2,
-      ready: now + (velocity ? 1500 : 450),
+      scattered,
+      stepAt: now,
+      ready: now + (scattered ? 1250 : velocity ? 1500 : 450),
       expires: now + 300000,
     });
     this.world.broadcast('CollectableSpawn', packet);
@@ -290,7 +321,7 @@ export class Life {
           type,
           size,
           health: healthFor(type, size),
-          state: 1,
+          state: group === ENEMY && type !== BAT ? 0 : 1,
           dir: 1,
           vy: 0,
           hitAt: 0,
@@ -407,6 +438,38 @@ export class Life {
     )
       this.drop(d.x, d.y, d.item_type, d.count, clamp(d.vel_init, -240, 240));
   }
+  // Packet velocity is pixels per 20 ms physics step, not pixels per second.
+  // Simulate the same deceleration between Worker ticks so pickup checks use
+  // the scattered positions. Keep integer coordinates for late-join packets.
+  stepScatter(d, now) {
+    const b = d.packet;
+    const size = TILE * 0.8;
+    const steps = Math.min(10, Math.floor((now - d.stepAt) / 20));
+    if (steps <= 0) return;
+    d.stepAt = now - ((now - d.stepAt) % 20);
+    let x = d.x ?? b.x,
+      y = d.y ?? b.y;
+    for (let i = 0; i < steps; i++) {
+      d.vx *= d.grounded ? 0.5 : 0.8;
+      if (Math.abs(d.vx) < 0.1) d.vx = 0;
+      d.vy = Math.max(-10, d.vy - 0.55);
+      const edge = y + d.vy + (d.vy > 0 ? size : 0);
+      d.grounded = false;
+      if (this.solid(x, edge) || this.solid(x + size, edge)) {
+        d.grounded = d.vy < 0;
+        y = d.grounded ? (tile(edge) + 1) * TILE : tile(edge) * TILE - size;
+        d.vy = 0;
+      } else y += d.vy;
+      const side = x + d.vx + (d.vx > 0 ? size : 0);
+      if (this.solid(side, y) || this.solid(side, y + size)) d.vx = 0;
+      x = wrap(x + d.vx);
+      if (d.grounded && !d.vx) break;
+    }
+    d.x = x;
+    d.y = y;
+    b.x = wrap(Math.round(x));
+    b.y = Math.round(y);
+  }
   fall(body, v, dt) {
     v.vy = Math.max(-640, v.vy - 850 * dt);
     const dy = Math.round(v.vy * dt);
@@ -455,10 +518,13 @@ export class Life {
         continue;
       }
       const b = d.packet;
-      const x = wrap(Math.round(b.x + d.vx * dt));
-      if (!this.solid(x, b.y)) b.x = x;
-      this.fall(b, d, dt);
-      d.vx *= d.vy === 0 ? 0.3 : 0.94;
+      if (d.scattered) this.stepScatter(d, now);
+      else {
+        const x = wrap(Math.round(b.x + d.vx * dt));
+        if (!this.solid(x, b.y)) b.x = x;
+        this.fall(b, d, dt);
+        d.vx *= d.vy === 0 ? 0.3 : 0.94;
+      }
       if (now >= d.ready) {
         // A full bag must not prevent the next nearby player picking it up.
         for (const p of players)
@@ -471,11 +537,12 @@ export class Life {
             break;
       }
     }
+    const alive = players.filter((p) => !p.dead).map((p) => p.profile);
     for (const m of this.mobs.values()) {
-      const target = players
-        .map((p) => p.profile)
-        .reduce((a, b) => (distance(a, m) < distance(b, m) ? a : b));
-      const dist = distance(target, m);
+      const target = alive.reduce(
+        (a, b) => (!a || distance(b, m) < distance(a, m) ? b : a),
+        null,
+      );
       if (!players.some((p) => inRange(p.profile, m))) {
         this.removeMob(m);
         continue;
@@ -483,14 +550,16 @@ export class Life {
       const prev = m.state,
         ox = m.x,
         oy = m.y;
-      const chase = m.group === ENEMY && dist < 650;
+      const tar = m.group === ENEMY && m.type !== BAT;
+      const attacking = tar && alive.some((p) => tarInReach(m, p));
+      const chase = m.group === ENEMY && target && distance(target, m) < 650;
       const dx = chase
         ? deltaX(target.x, m.x)
         : Math.sin(now / 3000 + m.id * 5) * 80;
-      const speed = chase ? 88 : 32;
+      const speed = attacking ? 0 : chase ? (tar ? 100 : 88) : 32;
       if (Math.abs(dx) > 5) m.dir = dx > 0 ? 1 : -1;
       const x = wrap(m.x + clamp(dx, -speed * dt, speed * dt));
-      if (m.type === BAT) {
+      if (m.type === BAT && target) {
         const y =
           m.y +
           clamp(
@@ -502,17 +571,21 @@ export class Life {
           m.x = x;
           m.y = y;
         }
-      } else {
+      } else if (m.type !== BAT) {
         if (
+          !attacking &&
           m.vy === 0 &&
           this.solid(m.x + 8, m.y - 1) &&
-          (this.solid(x + 8, m.y) || chase)
+          (this.solid(x + 8, m.y) || (chase && target.y > m.y + TILE))
         )
           m.vy = 310;
         if (!this.solid(x + 8, m.y)) m.x = x;
         this.fall(m, m, dt);
       }
-      m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
+      // State 0 explicitly switches back to idle. Movement codes 1/2 don't
+      // stop a looping tar attack. Bats use their own client contact timer.
+      if (tar) m.state = alive.some((p) => tarInReach(m, p)) ? ATTACK : 0;
+      else m.state = m.vy > 0 ? 2 : m.x !== ox ? 1 : 0;
       const regrow = m.sheared && now - m.sheared >= 30000;
       if (regrow) m.sheared = 0;
       if (prev !== m.state || regrow)

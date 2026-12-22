@@ -308,7 +308,19 @@ test('workerd: shared plants, drops, mob hits, equipment and chest operations', 
   await b.wait('TreeUpdate', (m) => m.fruit_num === 0);
   a.send('TreeRemove', pos);
   assert.deepEqual(await b.wait('TreeRemove'), pos);
-  await b.wait('CollectableSpawn', (m) => m.item_type === -32768 + 114);
+  for (let i = 0; i < tree.fruit_num; i++) {
+    const fruit = await b.wait(
+      'CollectableSpawn',
+      (m) => m.item_type === -32768 + 113,
+    );
+    assert.equal(fruit.count, 1);
+    assert.equal(fruit.y, (tree.y_tile + tree.height_tiles) * TILE);
+  }
+  assert.ok(
+    !b.messages.some(
+      ([k, m]) => k === 'CollectableSpawn' && m.item_type === -32768 + 114,
+    ),
+  );
   b.send('TreeAdd', { ...pos, type: 2 });
   await a.wait(
     'TreeNetwork',
@@ -1205,4 +1217,108 @@ test('workerd: mine, collect exactly once, reconnect and spend only the mined bl
   assert.equal((await back.wait('TileSetTypeFG')).type, AIR);
   back.socket.close();
   observer.socket.close();
+});
+
+test('tar attack stays active through windup, ends on separation or death, and never turns animals into attackers', async (t) => {
+  const { world, p, out } = await localGame(t);
+  const { life } = world;
+  life.mobs.clear();
+  const x = 281 * TILE,
+    y = 578 * TILE;
+  Object.assign(p.profile, { x: x + 32, y });
+  const mobs = [-32768, -32766, -32765, -32767, -128].map((type, id) => ({
+    id,
+    type,
+    group: id === 4 ? 'LiveStock' : 'Enemy',
+    size: 2,
+    state: 0,
+    x,
+    y,
+    dir: 1,
+    vy: 0,
+    health: 100,
+    hitAt: 0,
+  }));
+  for (const mob of mobs) life.mobs.set(mob.id, mob);
+  const start = Date.now();
+  life.last = start;
+  out.length = 0;
+  for (let i = 1; i <= 15; i++) world.tick(start + i * 100);
+  const attacks = out
+    .filter((m) => m.startsWith('EnemyUpdateTCP\n'))
+    .map((m) => JSON.parse(m.split('\n')[1]))
+    .filter((m) => m.state === 8);
+  assert.deepEqual(
+    attacks.map((m) => m.id_entity),
+    [0, 1, 2],
+  );
+  assert.ok(!out.some((m) => m.startsWith('PlayerPVPDamage\n')));
+  for (const m of mobs.slice(0, 3))
+    assert.deepEqual([m.state, m.x, m.y], [8, x, y]);
+  assert.notEqual(mobs[3].state, 8);
+  assert.notEqual(mobs[4].state, 8);
+  p.profile.y = y + 160;
+  world.tick(start + 1600);
+  assert.equal(mobs[1].state, 0);
+  Object.assign(p.profile, { x: mobs[1].x, y: mobs[1].y });
+  world.tick(start + 1700);
+  assert.equal(mobs[1].state, 8);
+  p.dead = true;
+  world.tick(start + 1800);
+  assert.equal(mobs[1].state, 0);
+});
+
+test('cutting a cherry tree scatters individual logs and fruit; pickups and crafting conserve amounts', async (t) => {
+  const { world, p, out, send } = await localGame(t);
+  const pos = { x_tile: 56, y_tile: 548 },
+    x = 56 * TILE,
+    y = 548 * TILE;
+  Object.assign(p.profile, { x, y });
+  world.stream(p);
+  const tree = world.plants.at(56, 548);
+  assert.equal(tree.type, 1);
+  const rolls = [0, 0, 0.25, 0.75, 0.5, 0, 0.75, 0.75];
+  let i = 0;
+  const random = t.mock.method(Math, 'random', () => rolls[i++ % rolls.length]);
+  out.length = 0;
+  send('TreeRemove', pos);
+  send('TreeRemove', pos);
+  random.mock.restore();
+  const drops = out
+    .filter((m) => m.startsWith('CollectableSpawn\n'))
+    .map((m) => JSON.parse(m.split('\n')[1]));
+  const total = tree.height_tiles + tree.fruit_num;
+  assert.equal(drops.length, total);
+  assert.equal(new Set(drops.map((d) => d.collectable_id)).size, total);
+  assert.deepEqual(
+    drops.slice(0, 4).map((d) => d.vel_init),
+    [-4, 8, -12, 20],
+  );
+  for (const [index, d] of drops.entries()) {
+    assert.equal(d.count, 1);
+    assert.equal(d.x, x);
+    assert.equal(d.y, y + TILE * Math.min(index + 1, tree.height_tiles));
+    assert.equal(d.item_type, item(index < tree.height_tiles ? 52 : 70));
+  }
+  const now = Date.now();
+  for (let ms = 100; ms <= 1000; ms += 100) world.tick(now + ms);
+  const positions = [...world.life.drops.values()].map((d) => d.packet.x);
+  assert.equal(positions.length, total);
+  assert.ok(Math.min(...positions) < x && Math.max(...positions) > x);
+  for (let ms = 1100; ms <= 2200; ms += 100) world.tick(now + ms);
+  assert.equal(world.life.drops.size, 0);
+  assert.equal(
+    out.filter((m) => m.startsWith('CollectableCollected\n')).length,
+    total,
+  );
+  const quantity = (id) =>
+    p.bag.state.slots.find(([n]) => n === item(id))?.[1] ?? 0;
+  assert.equal(quantity(52), tree.height_tiles);
+  assert.equal(quantity(70), tree.fruit_num);
+  send('BagAction', { op: 'craft', a: item(13), b: 1 });
+  assert.equal(quantity(52), tree.height_tiles - 1);
+  assert.equal(quantity(13), 4);
+  const seeds = quantity(16);
+  send('BagAction', { op: 'use', a: item(70), b: 1 });
+  assert.equal(quantity(16), seeds + 1);
 });

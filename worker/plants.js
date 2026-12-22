@@ -134,12 +134,7 @@ export class Plants {
     } else if (t) {
       if (kind === 'TreeRemove') this.cut(t);
       else if (t.fruit_num) {
-        this.world.life.drop(
-          x * TILE,
-          y * TILE + 24,
-          item(fruit[t.type]),
-          t.fruit_num,
-        );
+        this.fruitDrops(t, false);
         t.fruit_num = 0;
         this.save(pos, t);
         this.update(t);
@@ -154,7 +149,17 @@ export class Plants {
       chunkId(x_tile, y_tile),
     );
   }
-  cut({ x_tile: x, y_tile: y, height_tiles, type, fruit_num }) {
+  fruitDrops({ x_tile, y_tile, height_tiles, type, fruit_num }, cut) {
+    const x = x_tile * TILE,
+      y = (y_tile + height_tiles) * TILE;
+    for (let i = 0; i < fruit_num; i++) {
+      this.world.life.scatter(x, y, item(fruit[type]));
+      // Only cutting a tulip also gives the extra bulb per flower.
+      if (cut && type === 5) this.world.life.scatter(x, y, item(seeds[type]));
+    }
+  }
+  cut(tree) {
+    const { x_tile: x, y_tile: y, height_tiles, type, fruit_num } = tree;
     this.save(xy(x, y), null);
     this.world.broadcast(
       'TreeRemove',
@@ -162,11 +167,16 @@ export class Plants {
       null,
       chunkId(x, y),
     );
-    const loot = (offset, count) =>
-      this.world.life.drop(x * TILE + 8, y * TILE + 12, item(offset), count);
-    if (type < 3 && height_tiles > 2) loot([14, 13, 15][type], height_tiles);
-    loot(seeds[type], 1);
-    if (fruit_num) loot(fruit[type], fruit_num);
+    // Tree.SetUpEverythingTreeGives and ServerGame.TreeRemove. Trunks
+    // yield logs (craftable into boards); eating fruit supplies the seeds.
+    if (type < 3) {
+      const log = item([53, 52, 54][type]);
+      for (let i = 1; i <= height_tiles; i++)
+        this.world.life.scatter(x * TILE, (y + i) * TILE, log);
+    } else if (!fruit_num && (type === 3 || type === 5)) {
+      this.world.life.scatter(x * TILE, (y + 1) * TILE, item(seeds[type]));
+    }
+    this.fruitDrops(tree, true);
   }
   at(x, y) {
     return this.trees.get(xy(x, y));

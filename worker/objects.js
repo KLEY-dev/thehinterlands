@@ -159,7 +159,7 @@ export class ObjectsInWorld {
           }
       }
       w.broadcast(kind, { id }, null, chunk);
-      w.life.drop(x, y, type);
+      w.life.scatter(x, y, type);
       return;
     }
     if (kind === 'DoorInteract' && type === DOOR) {

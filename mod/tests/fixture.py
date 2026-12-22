@@ -28,17 +28,19 @@ def write(name, s):
     p.write_text(s)
 
 
-def stub(name, fields="", methods="", extra=""):
-    s = ".class public L" + name + ";\n.super Ljava/lang/Object;\n"
+def stub(name, fields="", methods="", extra="", parent="java/lang/Object"):
+    s = f".class public L{name};\n.super L{parent};\n"
     if fields or methods:
         orig = source(name)
         for field in fields.split():
-            line = re.search(r"^\.field .*?\b" + field + ":(\S+)", orig, re.M)
+            line = re.search(
+                r"^\.field .*?\b" + re.escape(field) + ":(\S+)", orig, re.M
+            )
             assert line, (name, field)
             s += ".field public " + field + ":" + line[1] + "\n"
-    s += """.method public constructor <init>()V
+    s += f""".method public constructor <init>()V
  .locals 0
- invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+ invoke-direct {{p0}}, L{parent};-><init>()V
  return-void
 .end method
 """
@@ -82,10 +84,6 @@ stub(
         + "(Ljava/lang/String;)V\n .locals 0\n return-void\n.end method\n"
         for x in "ds"
     ),
-)
-stub(
-    "com/ackmi/basics/ui/Rectangle2",
-    extra=".method public constructor <init>(FFFF)V\n .locals 0\n invoke-direct {p0}, Ljava/lang/Object;-><init>()V\n return-void\n.end method",
 )
 stub(d + "Gdx", extra=".field public static app:Lcom/badlogic/gdx/Application;")
 write(
@@ -306,7 +304,80 @@ extra += f""".method public SetItemHeld(L{asset};)V
  return-void
 .end method
 """
-stub(player, "name team device_hashkey paid_version", extra=extra + methods)
+# Retain the enemy update packet, attack branch of Draw, Spine listener,
+# hitbox and the player's actual hit-to-damage path. No GL renderer needed.
+rect = "com/ackmi/basics/ui/Rectangle2"
+entity = g + "entities/EntityNew"
+enemy = g + "entities/mobs/Enemy"
+tar = enemy + "Tar"
+stub(
+    rect,
+    methods="OverlapsEither",
+    extra=".method public constructor <init>(FFFF)V\n .locals 0\n invoke-direct {p0}, Ljava/lang/Object;-><init>()V\n return-void\n.end method"
+    + "\n"
+    + "".join(f".field public {key}:F\n" for key in ["x", "y", "width", "height"]),
+)
+stub(
+    entity,
+    extra=".field public state:B\n.field public health:S\n.field public dir:B\n",
+    parent=rect,
+)
+stub(packet + "EnemyUpdateTCP", "id_entity state health", "UpdateEntity")
+# Pull the damage initialization from the client-side Enemy constructor.
+ctor = (
+    source(enemy)
+    .split(".method public constructor <init>(FFBBL", 1)[1]
+    .split(".end method", 1)[0]
+)
+end = ctor.index(f"iput v4, p0, L{enemy};->damage:I")
+init = ctor[ctor.rindex("const/16 v4,", 0, end) : ctor.index("\n", end)]
+stub(
+    enemy,
+    "rect_attack hit_a_player damage attack_dist_x ANIM_ATTACKING",
+    "HitPlayer UpdateAttackBox",
+    extra=f""".method public initDamage()V
+ .locals 5
+ {init}
+ return-void
+.end method
+""",
+    parent=entity,
+)
+draw = routine(tar, "Draw(Lcom/badlogic/gdx/graphics/g2d/PolygonSpriteBatch;")
+start = draw.index(f"iget-byte v0, p0, L{tar};->state:B")
+select = draw[start : draw.index(f"iget-object v0, p0, L{tar};->anim_state:", start)]
+stub(
+    tar,
+    extra=f""".field public curr_anim:I
+.field public anim_time:F
+.method public selectAttack(IIL{player};)V
+ .locals 7
+ {select}
+ :cond_1
+ :cond_3
+ return-void
+.end method
+""",
+    parent=enemy,
+)
+stub(tar + "$1", "this$0", "event")
+stub("com/esotericsoftware/spine/EventData", "name")
+stub("com/esotericsoftware/spine/Event", "data", "getData")
+update = routine(player, "UpdateOnClient(")
+start = update.index(f"invoke-virtual {{v3, v0}}, L{enemy};->HitPlayer")
+hit = update[start : update.index("\n    :cond_5\n", start)]
+extra += f""".method public contact(L{enemy};)V
+ .locals 5
+ move-object v0, p0
+ move-object v3, p1
+ {hit}
+ :cond_5
+ return-void
+.end method
+"""
+stub(
+    player, "name team device_hashkey paid_version", extra=extra + methods, parent=rect
+)
 
 # Decode the original Kryo item table without creating rendering resources.
 asset_fields = re.findall(r"^\.field public (\w+):(\S+)", source(asset), re.M)
