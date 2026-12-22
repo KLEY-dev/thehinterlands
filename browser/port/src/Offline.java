@@ -12,8 +12,6 @@ public final class Offline {
         // Only this developer test screen uses native Box2D. Gameplay uses ObjectPhysical20.
         if (owner.endsWith("/ui/PhysicsTestingScreen")) return !name.equals("<clinit>");
         if (owner.startsWith("com/esotericsoftware/reflectasm/")) return name.equals("get");
-        if (owner.endsWith("/networking2/Cloud")) return name.equals("open");
-        if (owner.endsWith("/networking2/Auth")) return !name.equals("<clinit>");
         if (owner.equals("com/esotericsoftware/kryonet/Client") || owner.equals("com/esotericsoftware/kryonet/Server"))
             return !name.equals("<clinit>");
         if (owner.endsWith("/MenuMultiPlayer$1") || owner.endsWith("/ServerMultiPlayerKryo$2")) return name.equals("run");

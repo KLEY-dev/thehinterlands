@@ -17,6 +17,7 @@ public final class WebLauncher extends Platform {
         if (checkPhysics()) { Parity.main(args); return; }
         estimate();
         Game game = Platform.start(() -> { throw new UnsupportedOperationException("Browser login unavailable"); }, new WebLauncher());
+        Game.UpdateGameVersion("0.449");
         Game.MODEL = "Browser";
         WebApplicationConfiguration config = new WebApplicationConfiguration();
         config.width = 0;

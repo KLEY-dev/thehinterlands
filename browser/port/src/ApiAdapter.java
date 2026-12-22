@@ -44,11 +44,6 @@ final class ApiAdapter extends ClassRemapper {
                     api("load","(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Class;"); return;
                 case "java/lang/Class.getGenericSuperclass()Ljava/lang/reflect/Type;":
                     super.visitMethodInsn(INVOKEVIRTUAL,owner,"getSuperclass","()Ljava/lang/Class;",false); return;
-                case "java/util/UUID.nameUUIDFromBytes([B)Ljava/util/UUID;":
-                    api("worldId","([B)Ljava/lang/String;"); return;
-                case "java/util/UUID.toString()Ljava/lang/String;":
-                    if (!className.endsWith("/networking2/Teams")) throw new IllegalStateException(className);
-                    return;
                 case "java/lang/reflect/Array.newInstance(Ljava/lang/Class;[I)Ljava/lang/Object;":
                     // Each APK call allocates a rectangular two-dimensional grid.
                     // Emit the same JVM instruction as new T[rows][cols].

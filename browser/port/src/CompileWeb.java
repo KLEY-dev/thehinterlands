@@ -10,7 +10,7 @@ public final class CompileWeb {
     public static void main(String[] args) {
         WebBackend backend = new WebBackend().setHtmlTitle("The HinterLands");
         new TeaBuilder(backend)
-            .addAssets(new AssetFileHandle("../../ios/build/portable/resources"))
+            .addAssets(new AssetFileHandle("build/portable/resources"))
             .addAssets(new AssetFileHandle("build/catalog"))
             .setMainClass("port.WebLauncher")
             .setOutputName("game")

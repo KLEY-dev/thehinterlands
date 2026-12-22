@@ -13,7 +13,7 @@ public final class Catalog {
         export("items", "Items$Item_2015_30_04");
     }
     static void export(String key, String cls) throws Exception {
-        Path folder = Path.of("../../ios/build/portable/resources/assets/data/bin");
+        Path folder = Path.of("build/portable/resources/assets/data/bin");
         Class<?> type = Class.forName("[Lcom.ackmi.the_hinterlands.externalfiles." + cls + ";");
         Input input = new Input(Files.readAllBytes(folder.resolve(key + ".bin")));
         Object data = new Kryo().readObject(input, type);
