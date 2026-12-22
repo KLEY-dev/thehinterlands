@@ -59,7 +59,11 @@
     move-result-object v1
     invoke-interface {v1}, Ljava/security/PublicKey;->getEncoded()[B
     move-result-object v1
+    invoke-static {v1}, Lcom/ackmi/the_hinterlands/Recovery;->envelope([B)[B
+    move-result-object v1
     iput-object v1, v0, @Login->publicKey:[B
+    invoke-static {v1}, Lcom/ackmi/the_hinterlands/Recovery;->root([B)[B
+    move-result-object v1
     invoke-static {v1}, @Auth->fingerprint([B)@Str
     move-result-object v1
     iput-object v1, p2, @Initial->device_hashkey:@Str
@@ -105,20 +109,14 @@
     move-result v3
     if-eqz v3, :fail
     iget-object v3, p1, @Login->publicKey:[B
-    array-length v4, v3
-    const/16 v5, 0x5b
-    if-ne v4, v5, :fail
     iget-object v4, p1, @Login->proof:[B
     array-length v5, v4
     const/16 v6, 0x48
     if-gt v5, v6, :fail
-    const-string v5, "EC"
-    invoke-static {v5}, Ljava/security/KeyFactory;->getInstance(@Str)Ljava/security/KeyFactory;
+    invoke-static {v3}, Lcom/ackmi/the_hinterlands/Recovery;->signer([B)Ljava/security/PublicKey;
     move-result-object v5
-    new-instance v6, Ljava/security/spec/X509EncodedKeySpec;
-    invoke-direct {v6, v3}, Ljava/security/spec/X509EncodedKeySpec;-><init>([B)V
-    invoke-virtual {v5, v6}, Ljava/security/KeyFactory;->generatePublic(Ljava/security/spec/KeySpec;)Ljava/security/PublicKey;
-    move-result-object v5
+    invoke-static {v3}, Lcom/ackmi/the_hinterlands/Recovery;->root([B)[B
+    move-result-object v3
     const-string v6, "SHA256withECDSA"
     invoke-static {v6}, @Sig->getInstance(@Str)@Sig
     move-result-object v6

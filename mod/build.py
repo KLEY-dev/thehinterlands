@@ -1,5 +1,6 @@
 """Build an unsigned APK from the pinned original without repackaging resources."""
 
+import backup_build
 import hashlib
 from pathlib import Path
 import struct
@@ -17,6 +18,7 @@ if len(sys.argv) != 3:
     sys.exit("Usage: python mod/build.py apktool_2.4.1.jar output-unsigned.apk")
 apktool = ["java", "-jar", sys.argv[1]]
 with tempfile.TemporaryDirectory() as tmp:
+    secondary = backup_build.dex(Path(tmp))
     decoded = Path(tmp) / "game"
     subprocess.run([*apktool, "d", "-r", original, "-o", decoded], check=True)
     subprocess.run([sys.executable, mod / "patch.py", decoded], check=True)
@@ -33,6 +35,8 @@ with tempfile.TemporaryDirectory() as tmp:
             }:
                 continue
             data = dex if item.filename == "classes.dex" else src.read(item)
+            if item.filename == "AndroidManifest.xml":
+                data = backup_build.launcher(data)
             item.extra = b""
             if item.compress_type == zipfile.ZIP_STORED:
                 # Align uncompressed entries including resources.arsc on four bytes.
@@ -40,3 +44,4 @@ with tempfile.TemporaryDirectory() as tmp:
                 if pad:
                     item.extra = struct.pack("<HH", 0xFFFF, pad) + bytes(pad)
             out.writestr(item, data)
+        out.writestr("classes2.dex", secondary, zipfile.ZIP_DEFLATED)

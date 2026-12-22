@@ -1322,3 +1322,45 @@ test('cutting a cherry tree scatters individual logs and fruit; pickups and craf
   send('BagAction', { op: 'use', a: item(70), b: 1 });
   assert.equal(quantity(16), seeds + 1);
 });
+
+test('restored login retains SQLite bag and claim, requires device grant and fresh proof', async (t) => {
+  const { reload } = await localGame(t);
+  const root = pair(),
+    backup = pair();
+  const spki = (k) => k.publicKey.export({ type: 'spki', format: 'der' });
+  const grant = sign(
+    'sha256',
+    Buffer.concat([
+      Buffer.from('Hinterlands:account-recovery:v1:'),
+      spki(backup),
+    ]),
+    root.privateKey,
+  );
+  const chain = bytes(Buffer.concat([spki(root), spki(backup), grant]));
+  function connect(tag) {
+    const world = reload();
+    const p = world.connect({ send() {} });
+    world.receive(p, frame('Login', {}));
+    const packet = tag(p.nonce);
+    world.receive(p, frame('Login', packet));
+    return { world, p, packet };
+  }
+  const old = connect((n) => response(root, 'Owner', n));
+  old.world.receive(old.p, frame('QuadOwnClaim', { x_pos: 3, y_pos: 4 }));
+  assert.equal(old.world.claimAt(3, 4).owner, old.p.key);
+  assert.ok(old.p.bag.pickup(item(53), 12));
+  const recover = (n) => ({
+    ...response(backup, 'Owner', n),
+    publicKey: chain,
+  });
+  const restored = connect(recover);
+  assert.equal(restored.p.key, old.p.key);
+  assert.equal(restored.world.claimAt(3, 4).owner, restored.p.key);
+  assert.deepEqual(restored.p.bag.state.slots, old.p.bag.state.slots);
+  assert.throws(() => connect(() => restored.packet));
+  assert.throws(() =>
+    connect((n) => ({ ...response(pair(), 'Owner', n), publicKey: chain })),
+  );
+  chain[183] ^= 1;
+  assert.throws(() => connect(recover));
+});

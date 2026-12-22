@@ -2,12 +2,13 @@
 
 import sys
 from catalog import catalog
+from backup import backup
 from pathlib import Path
 import json
 import subprocess
 import jpype as j
 
-j.startJVM(classpath=[sys.argv[1]])
+j.startJVM(classpath=sys.argv[1:])
 C = j.JClass
 g = "com.ackmi.the_hinterlands."
 n = g + "networking2."
@@ -198,6 +199,7 @@ packet = signed(c)
 c.issued -= 61000000000
 assert not Auth.verify(c, packet)
 print("login tests passed")
+restored = backup(first, identity, session, signed, Auth)
 
 # Exercise the envelope with the game's bundled Kryo before restoring a claim.
 Kryo = C("com.esotericsoftware.kryo.Kryo")
@@ -290,11 +292,15 @@ claim = codec.decode(
 assert claim.editors_device_hashkey.get(0) == "editor"
 assert codec.decode(reader, "Unknown", "{}") is None
 print("cloud wire codec passed")
+kind, body = str(codec.encode(writer, Auth.sign(restored, hello.nonce, profile))).split(
+    "\n", 1
+)
+assert len(json.loads(body)["publicKey"]) > 182 and profile.device_hashkey == identity
 result = subprocess.run(
     ["node", "mod/tests/cloud-roundtrip.js"],
     input=kind + "\n" + body,
     text=True,
-    capture_output=True,
+    stdout=subprocess.PIPE,
     check=True,
 )
 packets = {}

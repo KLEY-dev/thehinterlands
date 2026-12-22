@@ -1,0 +1,99 @@
+"""Compile the launcher and recovery helpers into a secondary DEX."""
+
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+
+def compile_java(tmp):
+    classes = tmp / "classes"
+    # AndroidKeyStore code lives in the primary smali DEX. Compile-only stub.
+    stub = tmp / "DeviceKey.java"
+    stub.write_text(
+        """package com.ackmi.the_hinterlands.networking2;
+public final class DeviceKey { public static java.security.KeyPair get() { throw new AssertionError(); } }"""
+    )
+    compiler = ["java", "-jar", os.environ["ECJ"]] if "ECJ" in os.environ else ["javac"]
+    subprocess.run(
+        [
+            *compiler,
+            "-source",
+            "1.6",
+            "-target",
+            "1.6",
+            "-encoding",
+            "UTF-8",
+            "-proc:none",
+            "-bootclasspath",
+            os.environ["ANDROID_JAR"],
+            "-d",
+            classes,
+            stub,
+            *sorted(Path(__file__).with_name("backup").glob("*.java")),
+        ],
+        check=True,
+    )
+    (classes / "com/ackmi/the_hinterlands/networking2/DeviceKey.class").unlink()
+    return classes
+
+
+def dex(tmp):
+    classes = compile_java(tmp)
+    output = tmp / "classes2.dex"
+    subprocess.run(
+        [
+            "java",
+            "-jar",
+            os.environ["DX_JAR"],
+            "--dex",
+            "--output=" + str(output),
+            classes,
+        ],
+        check=True,
+    )
+    return output.read_bytes()
+
+
+def launcher(data):
+    # Pinned 0.449 binary XML. Append a UTF-16 string without renumbering resource
+    # IDs. Move the launcher filter to BackupActivity; keep MainActivity private.
+    assert len(data) == 6104 and struct.unpack_from("<IIIII", data, 12) == (
+        3336,
+        65,
+        0,
+        0,
+        288,
+    )
+    name = "com.ackmi.the_hinterlands.BackupActivity"
+    extra = struct.pack("<H", len(name)) + name.encode("utf-16le") + bytes(2)
+    extra += bytes(-len(extra) % 4)
+    xml = bytearray(data)
+
+    def put(offset, value):
+        struct.pack_into("<I", xml, offset, value)
+
+    put(12, 3336 + 4 + len(extra))
+    put(16, 66)
+    put(28, 292)
+    put(3460 + 36 + 16, 104)  # versionCode
+    main = bytearray(xml[5072:5208] + xml[5428:5452])
+    struct.pack_into("<I", main, 36 + 2 * 20 + 16, 0)  # exported=false
+    put(5072 + 36 + 20 + 8, 65)  # raw string and typed value must agree
+    put(5072 + 36 + 20 + 16, 65)
+    result = (
+        xml[:296]
+        + struct.pack("<I", 3336 - 288)
+        + xml[296:3344]
+        + extra
+        + xml[3344:5452]
+        + main
+        + xml[5452:]
+    )
+    struct.pack_into("<I", result, 4, len(result))
+    return result
+
+
+if __name__ == "__main__":
+    compile_java(Path(sys.argv[1]))

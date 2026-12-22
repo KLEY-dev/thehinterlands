@@ -2,7 +2,17 @@
 
 **[Download Hinterlands.apk](./Hinterlands.apk?raw=true)** — the only APK to install for both Cloudflare multiplayer and LAN. Future updates replace this file.
 
-**Cloud-4 update:** Install this APK over the previous test build on each phone, and deploy the matching Worker. Back up your saves first. **Do not uninstall or clear app data** if you want to retain your device key. Use `cloud` for the new 0.449 map or `cloud-old` for your existing Cloud-2 world. Earlier APKs cannot join a Cloud-4 world.
+**Cloud-4 update:** Install this APK over the previous test build on each phone, and deploy the matching Worker. **Update in place. Do not uninstall or clear app data before making a verified backup.** Use `cloud` for the new 0.449 map or `cloud-old` for your existing Cloud-2 world. Earlier APKs cannot join a Cloud-4 world.
+
+## Keep saves across an uninstall (Android 6+)
+
+1. Install this APK **over** the previous same-signed build. If Android refuses the update, stop: uninstalling the old copy first can permanently lose your saves and identity. A backup cannot reconstruct a key that is already gone.
+2. Save and exit the game, then reopen it. On the launch screen choose **Back up**, select a **new file in Documents** on your phone (not in an app-specific folder), and enter a strong, unique password of at least 12 characters twice. Wait for **Verified backup**. Keep the `.hlb` file and password separately. This is a manual snapshot; make another after playing. Keep the previous verified copy until the next one succeeds.
+3. After reinstalling, choose **Restore** before playing, select your own `.hlb` file, enter the password and confirm replacement. **Restore replaces local saves, game settings and the active login; it does not merge.** Back up any current data first. Tap **Close**, reopen and select **Play**. Check your characters and worlds. Use the same character name and world address to reconnect to your server inventory.
+
+The file covers the active survival and creative save tree (characters, offline inventories and local/hosted worlds), game preferences, LAN team records and an authorized recovery login. Cloud worlds, bags, claims and positions remain on the server, not in the file. Restored logins require an updated Worker or updated LAN host. The original login still works on the original installation. Never share the file and password: together they grant the same access. There is no password reset or remote revocation of an exported backup.
+
+Backups use Android’s document picker, no new storage permission or upload service. Choose local Documents rather than a cloud provider to keep the file on the phone. On older devices the game may use writable shared storage; backups follow the active save location, not unused copies on other volumes. Restored saves use internal storage. Allow room for the incoming files alongside existing saves. Limit: 1 GiB of game files, 50,000 files. Before relying on this test build, try the restore on a spare device while retaining the original installation.
 
 ## Deploy the server
 
@@ -23,7 +33,7 @@ Try mining, placing blocks, claiming land, granting editor access and approving 
 
 ### Cloud inventories
 
-Each **world + verified installation key + character name** has its own 100-slot inventory in the world’s SQLite database. Names ignore case and surrounding spaces. Your local character supplies your name and appearance, not your items. Another installation using the same name cannot access your bag. Changing names selects a different bag; switching back restores the original. This is not a portable username/password account. Keep your installation key. Claims, teams, beds and position are still per installation in each world.
+Each **world + verified installation key + character name** has its own 100-slot inventory in the world’s SQLite database. Names ignore case and surrounding spaces. Your local character supplies your name and appearance, not your items. Another installation using the same name cannot access your bag. Changing names selects a different bag; switching back restores the original. This is not a username/password account. Keep a verified backup. Claims, teams, beds and position are still per installation in each world.
 
 - First join, including after upgrading from Cloud-3: the server issues wooden tools, a wooden sword, four torches and clothing. No existing phone inventory or money is imported. Existing world chests and buildings remain in that world. Single-player and LAN continue to use the phone save; the cloud gameplay character is not written back to it.
 - The Worker sends a private `Bag` before play starts. It saves accepted changes immediately, not on logout. The game predicts some actions and refreshes from the server’s reply. Pickups, drops, chest transfers, placement, crafting, purchases, sales, ammo, consumables, equipment, held item, slot order and gold use server records. Local item cheats, daily prizes and ad rewards do not grant cloud items. Merchant buybacks last only for the session.
@@ -69,7 +79,7 @@ Use **Hinterlands.apk on the host and every player** (Android 6.0+). This change
 
 On first login the app generates a dedicated P-256 key pair in Android Keystore. Each host connection issues a 32-byte random challenge, valid once for 60 seconds. The client signs the protocol label, challenge and character name using SHA256withECDSA. The host verifies the signature and uses the SHA-256 fingerprint of the supplied public key as `device_hashkey`, ignoring the client's claimed ID. Raw initial profiles are rejected. Server discovery stays public.
 
-The private key stays on the device. Characters on the same install share one identity. Changing a character name does not transfer ownership. Uninstalling, clearing app data or losing the device can permanently lose access; no key recovery is implemented. This authenticates login, **not** the host or all subsequent packets. The LAN transport does not encrypt traffic. Cloud uses TLS. Use trusted private games.
+The original private key stays in Android Keystore. Back up authorizes a separate P-256 signing key using a domain-separated signature. After restoration both LAN and Cloud verify this grant, then verify the fresh login proof using the recovery key and retain the original public-key fingerprint. Subsequent backups preserve the same grant without a chain of delegations. The archive encrypts and authenticates each ordered record with AES-GCM and a password-derived key (PBKDF2-HMAC-SHA1, 1,300,000 iterations, random 32-byte salt). The restored login is encrypted under a new Android Keystore AES key in the app’s no-backup directory. Characters on the same install share one identity. Changing a character name does not transfer ownership. This authenticates login, **not** the host or all subsequent packets. The LAN transport does not encrypt traffic. Cloud uses TLS. Use trusted private games.
 
 ## Claims and teams
 
@@ -81,10 +91,12 @@ The private key stays on the device. Characters on the same install share one id
 
 The unmodified 0.449 APK is preserved byte-for-byte as `mod/input/original.bin` for the patcher and tests only. Do not install it.
 
-Use Python 3.11+, Java, Apktool **2.4.1** (the patch matches this disassembly), and Android SDK `apksigner`. Run from the repository root. Keep your keystore outside the repo.
+Use Python 3.11+, Java (JDK 8 javac or set `ECJ` to an Eclipse compiler jar supporting Java 6 output), Android SDK platform 23, `dx.jar` from SDK build tools, Apktool **2.4.1** (the patch matches this disassembly), and Android SDK `apksigner`. Run from the repository root. Keep your keystore outside the repo.
 
 ```sh
 export APKTOOL=/path/to/apktool_2.4.1.jar
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-23/android.jar"
+export DX_JAR="$ANDROID_HOME/build-tools/28.0.3/lib/dx.jar"
 python mod/build.py "$APKTOOL" /tmp/territories-unsigned.apk
 apksigner sign --ks /path/to/your.jks --out /tmp/territories.apk /tmp/territories-unsigned.apk
 apksigner verify --verbose /tmp/territories.apk
@@ -92,6 +104,8 @@ apksigner verify --verbose /tmp/territories.apk
 
 ## Tests
 
-With Node 22.22+, `JAVA_HOME` set, JPype1 installed, and the [Enjarify](https://github.com/Storyyeller/enjarify) checkout on `PYTHONPATH`, run `sh mod/tests/test.sh`. This runs the patched team and persistence methods translated to JVM bytecode with bundled Kryo and stubs for the game loop, Android preferences and transport. Tests use real JVM signing keys to check fresh challenges, replay and expiry rejection, identity binding after renames, and claim recovery after Kryo serialization. The fixture also sends a signed login encoded by the bundled LibGDX serializer through `worker/world.js` and decodes the resulting map and ownership frames. The two-client combat test runs the extracted `ClientNetworkHelper` and `PlayerNew` damage, shield and revival routines through the Worker using the actual packet constructors and codec. It supplies a fixed armor value in place of the inventory lookup, captures outgoing packets instead of opening Android sockets and stops score updates before the UI refresh. The tar test feeds a Worker attack update to the original animation-selection branch, manually fires the event from `tar.json`, and runs the APK hitbox, damage and death code. The tests do not simulate real-time animation playback, Android Keystore, OkHttp on Android, projectile flight, rendering or the UI.
+With the compiler and `ANDROID_JAR` above, Node 22.22+, `JAVA_HOME` set, JPype1 installed, and the [Enjarify](https://github.com/Storyyeller/enjarify) checkout on `PYTHONPATH`, run `sh mod/tests/test.sh`. This runs the patched team and persistence methods translated to JVM bytecode with bundled Kryo and stubs for the game loop, Android preferences and transport. Tests use real JVM signing keys to check fresh challenges, replay and expiry rejection, identity binding after renames, and claim recovery after Kryo serialization. The fixture also sends a signed login encoded by the bundled LibGDX serializer through `worker/world.js` and decodes the resulting map and ownership frames. The two-client combat test runs the extracted `ClientNetworkHelper` and `PlayerNew` damage, shield and revival routines through the Worker using the actual packet constructors and codec. It supplies a fixed armor value in place of the inventory lookup, captures outgoing packets instead of opening Android sockets and stops score updates before the UI refresh. The tar test feeds a Worker attack update to the original animation-selection branch, manually fires the event from `tar.json`, and runs the APK hitbox, damage and death code. The tests do not simulate real-time animation playback, Android Keystore, OkHttp on Android, projectile flight, rendering or the UI.
+
+Backup tests cover encrypted multi-block file round trips, malformed backups, wrong passwords, interrupted restore rollback, restored LAN and Worker logins, and SQLite inventory and claim continuity. Android Keystore, document providers, launcher and actual uninstall/reinstall still require device testing.
 
 Device checks still needed: host a new world, claim as a guest, grant one editor, reconnect with a new connection number, then restart the host. Verify the owner and editor can build but a third player cannot. Release the final claim and restart again. Try denying and then approving a color request and verify the dropdown and membership after reconnect.
