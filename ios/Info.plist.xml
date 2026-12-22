@@ -8,7 +8,7 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>0.449</string>
-  <key>CFBundleVersion</key><string>106</string>
+  <key>CFBundleVersion</key><string>107</string>
   <key>MinimumOSVersion</key><string>14.0</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>

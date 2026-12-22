@@ -106,7 +106,7 @@ def launcher(data):
     put(12, 3336 + len(offsets) + len(extra))
     put(16, 65 + len(names))
     put(28, 288 + len(offsets))
-    put(3460 + 36 + 16, 106)  # versionCode
+    put(3460 + 36 + 16, 107)  # versionCode
     main = bytearray(xml[5072:5208] + xml[5428:5452])
     struct.pack_into("<I", main, 36 + 2 * 20 + 16, 0)  # exported=false
     put(5072 + 36 + 20 + 8, 65)  # raw string and typed value must agree
