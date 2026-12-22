@@ -24,7 +24,7 @@ public final class BrowserApi {
     // WebFileHandle.file() is unsupported. Map APK java.io operations into
     // the TeaVM virtual filesystem, not the host filesystem.
     public static java.io.File file(com.badlogic.gdx.files.FileHandle handle) {
-        return new java.io.File(handle.path());
+        return new java.io.File("/", handle.path());
     }
     public static String readFile(String path) {
         var file = Gdx.files.internal(path);
