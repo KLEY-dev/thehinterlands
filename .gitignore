@@ -7,3 +7,7 @@ node_modules/
 .wrangler/
 .dev.vars*
 .env*
+
+# Publish updates under one stable filename.
+*.apk
+!/Hinterlands.apk

@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 
 mod = Path(__file__).resolve().parent
-original = mod.parent / "The+HinterLands_+Mining+Game_0.449_APKPure.apk"
+original = mod / "input" / "original.bin"
 digest = "21ce189cf919b81770f7f4f9bb62fb3428a845c7e580598a7c1403282a826c90"
 if hashlib.sha256(original.read_bytes()).hexdigest() != digest:
     sys.exit("Expected the unmodified 0.449 input APK")
