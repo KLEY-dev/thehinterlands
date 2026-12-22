@@ -19,3 +19,6 @@ node_modules/
 /ios/*.ipa
 /Hinterlands-iOS-project.zip
 /ios/build-ios.log
+
+/browser/port/build/
+/browser/port/.gradle/

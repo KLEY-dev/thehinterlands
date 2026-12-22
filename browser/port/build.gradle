@@ -1,0 +1,22 @@
+plugins { id 'java' }
+repositories { mavenCentral() }
+sourceSets.main.java {
+    srcDirs = ['src', '../../ios/src', '../../mod/backup']
+    include 'WebLauncher.java', 'CompileWeb.java', 'Platform.java', 'CloudMotion.java', 'CloudStatus.java', 'Recovery.java'
+}
+dependencies {
+    implementation files('../../ios/build/portable/game.jar')
+    implementation 'com.github.xpenatan.gdx-teavm:backend-web:1.7.1'
+    implementation 'com.github.xpenatan.gdx-teavm:gdx-freetype-web:1.7.1'
+    implementation 'com.badlogicgames.gdx:gdx:1.14.2'
+    implementation 'com.badlogicgames.gdx:gdx-freetype:1.14.2'
+    implementation 'com.badlogicgames.gdx:gdx-box2d:1.14.2'
+    implementation 'org.json:json:20240303'
+    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+}
+tasks.register('compileWeb', JavaExec) {
+    dependsOn classes
+    mainClass = 'port.CompileWeb'
+    classpath = sourceSets.main.runtimeClasspath
+    maxHeapSize = '5g'
+}

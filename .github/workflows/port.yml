@@ -1,0 +1,49 @@
+name: Compile original game for browsers
+on:
+  push:
+    branches: ['arena/f5da637d-thehinterlands']
+    paths: ['browser/port/**', '.github/workflows/port.yml']
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.3'
+          cache-disabled: true
+      - name: Prepare translation tools
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://registry.npmjs.org/apktool-jar/-/apktool-jar-2.4.1.tgz -o tool.tgz
+          echo '65accb583cf50fea0f6990dd92ba6d4d9129945c7c1805a30d3594b75e071dd7  tool.tgz' | shasum -a 256 -c -
+          tar xzf tool.tgz package/bin/apktool_2.4.1.jar
+          echo "APKTOOL=$PWD/package/bin/apktool_2.4.1.jar" >> "$GITHUB_ENV"
+          ref=6364dfb30f7862873b84ec5fad1d1286c526ba0b
+          curl -fsSL "https://codeload.github.com/Storyyeller/enjarify/zip/$ref" -o enjarify.zip
+          unzip -q enjarify.zip
+          echo "PYTHONPATH=$PWD/enjarify-$ref" >> "$GITHUB_ENV"
+      - run: python3 ios/prepare.py
+      - name: Translate game bytecode
+        shell: bash
+        run: |
+          gradle -p browser/port compileWeb 2>&1 | tee compile.log || {
+            grep -iE 'error|fail|not found|could not|exception|^>|missing|not exist|cannot' compile.log | cut -c1-260 | sort -u | head -80 | sed 's/^/::error::/' || true
+            tail -45 compile.log | cut -c1-260 | sed 's/^/::notice::/'
+            exit 1
+          }
+          find browser/port/build/dist -name '*.js' | head
+      - uses: actions/upload-artifact@v6
+        with:
+          name: browser-port
+          path: browser/port/build/dist
