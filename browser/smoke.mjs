@@ -10,7 +10,7 @@ const url = new URL('https://1vcian.me/Vetro/app/');
 url.search = new URLSearchParams({
   embed: '1',
   cpus: '2',
-  profile: 'tablet-light',
+  profile: 'phone-light',
   app: app.id,
   catalog,
   net: 'offline',
@@ -35,7 +35,7 @@ try {
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const sh = (cmd) =>
     page.evaluate(
-      async (command) => (await window.vetroAndroid.shell(command)).stdout,
+      async (command) => {const r=await window.vetroAndroid.shell(command);return r.stdout+r.stderr},
       cmd,
     );
   let retries = 0;
@@ -63,16 +63,12 @@ try {
     if (state?.phase === 'failed') {
       report(
         await sh(
-          'ls -l /system/bin/pm; command -v pm; getprop sys.boot_completed; df -h /data',
+          'echo $PATH; /system/bin/ls -l /system/bin/pm /system/bin/cmd /system/bin/am 2>&1; /system/bin/pm list packages com.ackmi 2>&1; getprop sys.boot_completed',
         ),
       );
-      if (++retries > 1) break;
-      await page.evaluate((id) => {
-        window.postMessage(
-          { type: 'vetro:open-app', app: id },
-          location.origin,
-        );
-      }, app.id);
+      report(await sh('cmd package list packages com.ackmi 2>&1; dumpsys window | grep mCurrentFocus'));
+      report(await sh('cat /system/bin/pm 2>&1 | head -c 120; /system/bin/sh /system/bin/pm list packages com.ackmi'));
+      break;
     }
   }
   if (!ready) throw Error('Android did not confirm installation and launch');
