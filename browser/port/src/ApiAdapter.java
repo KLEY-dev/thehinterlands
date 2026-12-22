@@ -21,6 +21,12 @@ final class ApiAdapter extends ClassRemapper {
                 super.visitMethodInsn(INVOKESTATIC,"port/BrowserApi",method,desc,false);
             }
             @Override public void visitMethodInsn(int op,String owner,String name,String desc,boolean iface) {
+                // Kryo passes null for zero constructor arguments. Android accepts
+                // that spelling, whereas TeaVM expects an empty parameter array.
+                if (className.equals("com/esotericsoftware/kryo/Kryo$DefaultInstantiatorStrategy") &&
+                    owner.equals("java/lang/Class") && (name.equals("getConstructor") || name.equals("getDeclaredConstructor"))) {
+                    visitInsn(POP); visitInsn(ICONST_0); visitTypeInsn(ANEWARRAY, "java/lang/Class");
+                }
                 switch (owner + "." + name + desc) {
                 case "com/badlogic/gdx/Input.setCatchBackKey(Z)V":
                     api("catchBack","(Lcom/badlogic/gdx/Input;Z)V"); return;

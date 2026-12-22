@@ -14,7 +14,7 @@ public final class CompileWeb {
             .setMainClass("port.WebLauncher")
             .setOutputName("game")
             .setOptimizationLevel(TeaVMOptimizationLevel.SIMPLE)
-            .setObfuscated(false)
+            .setObfuscated(true)
             .build(new File("build/dist"));
     }
 }

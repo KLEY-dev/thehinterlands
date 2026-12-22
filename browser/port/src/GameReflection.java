@@ -9,6 +9,8 @@ public final class GameReflection extends SimpleReflectionPolicy {
             .foundByName()
             .reflectableMethods(method -> method.isConstructor());
         selectClasses(type -> type.name().startsWith("com.ackmi.") ||
+                             type.name().equals("com.badlogic.gdx.graphics.Color") ||
+                             type.name().equals("com.badlogic.gdx.graphics.g2d.TextureRegion") ||
                              type.name().startsWith("com.badlogic.gdx.math."))
             .foundByName()
             .reflectableFields(field -> true)
