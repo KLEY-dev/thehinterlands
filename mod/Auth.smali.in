@@ -1,0 +1,187 @@
+.class public final @Auth
+.super Ljava/lang/Object;
+
+.method public static challenge(@Conn)@Login
+    .locals 4
+    new-instance v0, @Login
+    invoke-direct {v0}, @Login-><init>()V
+    const/16 v1, 0x20
+    new-array v1, v1, [B
+    new-instance v2, Ljava/security/SecureRandom;
+    invoke-direct {v2}, Ljava/security/SecureRandom;-><init>()V
+    invoke-virtual {v2, v1}, Ljava/security/SecureRandom;->nextBytes([B)V
+    iput-object v1, v0, @Login->nonce:[B
+    iput-object v1, p0, @Conn->challenge:[B
+    invoke-static {}, Ljava/lang/System;->nanoTime()J
+    move-result-wide v2
+    iput-wide v2, p0, @Conn->issued:J
+    return-object v0
+.end method
+
+.method private static fingerprint([B)@Str
+    .locals 2
+    const-string v0, "SHA-256"
+    invoke-static {v0}, Ljava/security/MessageDigest;->getInstance(@Str)Ljava/security/MessageDigest;
+    move-result-object v0
+    invoke-virtual {v0, p0}, Ljava/security/MessageDigest;->digest([B)[B
+    move-result-object v0
+    const/4 v1, 0x2
+    invoke-static {v0, v1}, Landroid/util/Base64;->encodeToString([BI)@Str
+    move-result-object v0
+    return-object v0
+.end method
+
+# The signing key is dedicated to this protocol. Include the fixed-size fresh
+# nonce and the exact UTF-8 display name, never an arbitrary signing payload.
+.method private static update(@Sig[B@Str)V
+    .locals 2
+    const-string v0, "UTF-8"
+    const-string v1, "Hinterlands:player-login:v2:"
+    invoke-virtual {v1, v0}, @Str->getBytes(@Str)[B
+    move-result-object v1
+    invoke-virtual {p0, v1}, @Sig->update([B)V
+    invoke-virtual {p0, p1}, @Sig->update([B)V
+    invoke-virtual {p2, v0}, @Str->getBytes(@Str)[B
+    move-result-object v1
+    invoke-virtual {p0, v1}, @Sig->update([B)V
+    return-void
+.end method
+
+.method public static sign(Ljava/security/KeyPair;[B@Initial)@Login
+    .locals 4
+    array-length v0, p1
+    const/16 v1, 0x20
+    if-ne v0, v1, :bad
+    new-instance v0, @Login
+    invoke-direct {v0}, @Login-><init>()V
+    iput-object p2, v0, @Login->profile:@Initial
+    invoke-virtual {p0}, Ljava/security/KeyPair;->getPublic()Ljava/security/PublicKey;
+    move-result-object v1
+    invoke-interface {v1}, Ljava/security/PublicKey;->getEncoded()[B
+    move-result-object v1
+    iput-object v1, v0, @Login->publicKey:[B
+    invoke-static {v1}, @Auth->fingerprint([B)@Str
+    move-result-object v1
+    iput-object v1, p2, @Initial->device_hashkey:@Str
+    const-string v1, "SHA256withECDSA"
+    invoke-static {v1}, @Sig->getInstance(@Str)@Sig
+    move-result-object v1
+    invoke-virtual {p0}, Ljava/security/KeyPair;->getPrivate()Ljava/security/PrivateKey;
+    move-result-object v2
+    invoke-virtual {v1, v2}, @Sig->initSign(Ljava/security/PrivateKey;)V
+    iget-object v3, p2, @Initial->name:@Str
+    invoke-static {v1, p1, v3}, @Auth->update(@Sig[B@Str)V
+    invoke-virtual {v1}, @Sig->sign()[B
+    move-result-object v2
+    iput-object v2, v0, @Login->proof:[B
+    return-object v0
+  :bad
+    new-instance v0, Ljava/lang/IllegalArgumentException;
+    invoke-direct {v0}, Ljava/lang/IllegalArgumentException;-><init>()V
+    throw v0
+.end method
+
+.method public static verify(@Conn@Login)Z
+    .locals 8
+    iget-boolean v0, p0, @Conn->verified:Z
+    if-nez v0, :fail
+    iget-object v0, p0, @Conn->challenge:[B
+    if-eqz v0, :fail
+    const/4 v1, 0x0
+    iput-object v1, p0, @Conn->challenge:[B
+    invoke-static {}, Ljava/lang/System;->nanoTime()J
+    move-result-wide v1
+    iget-wide v3, p0, @Conn->issued:J
+    sub-long/2addr v1, v3
+    const-wide v3, 60000000000L
+    cmp-long v1, v1, v3
+    if-gtz v1, :fail
+  :start
+    iget-object v1, p1, @Login->profile:@Initial
+    iget-object v2, v1, @Initial->name:@Str
+    invoke-virtual {v2}, @Str->trim()@Str
+    move-result-object v3
+    invoke-virtual {v3}, @Str->length()I
+    move-result v3
+    if-eqz v3, :fail
+    iget-object v3, p1, @Login->publicKey:[B
+    array-length v4, v3
+    const/16 v5, 0x5b
+    if-ne v4, v5, :fail
+    iget-object v4, p1, @Login->proof:[B
+    array-length v5, v4
+    const/16 v6, 0x48
+    if-gt v5, v6, :fail
+    const-string v5, "EC"
+    invoke-static {v5}, Ljava/security/KeyFactory;->getInstance(@Str)Ljava/security/KeyFactory;
+    move-result-object v5
+    new-instance v6, Ljava/security/spec/X509EncodedKeySpec;
+    invoke-direct {v6, v3}, Ljava/security/spec/X509EncodedKeySpec;-><init>([B)V
+    invoke-virtual {v5, v6}, Ljava/security/KeyFactory;->generatePublic(Ljava/security/spec/KeySpec;)Ljava/security/PublicKey;
+    move-result-object v5
+    const-string v6, "SHA256withECDSA"
+    invoke-static {v6}, @Sig->getInstance(@Str)@Sig
+    move-result-object v6
+    invoke-virtual {v6, v5}, @Sig->initVerify(Ljava/security/PublicKey;)V
+    invoke-static {v6, v0, v2}, @Auth->update(@Sig[B@Str)V
+    invoke-virtual {v6, v4}, @Sig->verify([B)Z
+    move-result v7
+    if-eqz v7, :fail
+    # Never grant rights from the incoming device_hashkey, even if signed in.
+    invoke-static {v3}, @Auth->fingerprint([B)@Str
+    move-result-object v2
+    iput-object v2, v1, @Initial->device_hashkey:@Str
+    iget-object v2, p0, @Conn->conn:@Peer
+    iget-byte v2, v2, @Peer->id:B
+    iput-byte v2, v1, @Initial->id:B
+    const/4 v2, 0x1
+    iput-boolean v2, p0, @Conn->verified:Z
+  :end
+    .catch Ljava/lang/Exception; {:start .. :end} :fail
+    return v2
+  :fail
+    const/4 v0, 0x0
+    return v0
+.end method
+
+# Only the one successfully verified envelope may enter the old PlayerInitial
+# handler. A raw PlayerInitial is never valid, even on an authenticated session.
+.method public static route(@Server@Conn@Message)Z
+    .locals 5
+    const/4 v0, 0x0
+    if-eqz p1, :drop
+    iget-object v1, p2, @Message->object:Ljava/lang/Object;
+    instance-of v2, v1, @Initial
+    if-nez v2, :drop
+    instance-of v2, v1, @Login
+    if-nez v2, :login
+    iget-boolean v0, p1, @Conn->verified:Z
+    return v0
+  :login
+    iget-boolean v2, p1, @Conn->verified:Z
+    if-nez v2, :drop
+    check-cast v1, @Login
+    iget-object v2, v1, @Login->profile:@Initial
+    if-nez v2, :response
+    iget-object v3, p1, @Conn->challenge:[B
+    if-nez v3, :drop
+    invoke-static {p1}, @Auth->challenge(@Conn)@Login
+    move-result-object v2
+    iget-object v3, p0, @Server->server:@Base
+    iget-object v4, p1, @Conn->conn:@Peer
+    iget-byte v4, v4, @Peer->id:B
+    invoke-virtual {v3, v2, v4}, @Base->OUT_SendReliable(Ljava/lang/Object;B)V
+    return v0
+  :response
+    invoke-static {p1, v1}, @Auth->verify(@Conn@Login)Z
+    move-result v3
+    if-eqz v3, :reject
+    iput-object v2, p2, @Message->object:Ljava/lang/Object;
+    return v3
+  :reject
+    iget-object v3, p1, @Conn->conn:@Peer
+    const/4 v4, 0x4
+    iput v4, v3, @Peer->state:I
+  :drop
+    return v0
+.end method

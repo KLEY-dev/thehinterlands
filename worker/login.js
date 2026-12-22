@@ -1,0 +1,83 @@
+import { createHash, createPublicKey, verify } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+
+export function signedBytes(values) {
+  if (
+    !Array.isArray(values) ||
+    !values.every((v) => Number.isInteger(v) && v >= -128 && v <= 127)
+  )
+    throw Error('Invalid bytes');
+  return Buffer.from(values);
+}
+
+// Android Signature.sign() returns a DER signature, not a WebCrypto raw pair.
+export function authenticate(session, packet) {
+  const nonce = session.nonce;
+  session.nonce = null;
+  const profile = packet.profile;
+  const name = profile?.name;
+  if (
+    !nonce ||
+    Date.now() > session.deadline ||
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.length > 48 ||
+    /[\x00-\x1f]/.test(name)
+  )
+    throw Error('Invalid login');
+  const der = signedBytes(packet.publicKey),
+    proof = signedBytes(packet.proof);
+  if (der.length !== 91 || proof.length > 72) throw Error('Invalid signature');
+  const key = createPublicKey({ key: der, type: 'spki', format: 'der' });
+  const payload = Buffer.concat([
+    Buffer.from('Hinterlands:player-login:v2:'),
+    nonce,
+    Buffer.from(name),
+  ]);
+  if (key.asymmetricKeyType !== 'ec' || !verify('sha256', payload, key, proof))
+    throw Error('Signature mismatch');
+  return createHash('sha256').update(der).digest('base64');
+}
+
+// Never forward an untrusted profile object (including its team, id or coordinates).
+export function character(input, identity, id, team, pos) {
+  const colors = input.colors_customization;
+  if (
+    !Array.isArray(colors) ||
+    colors.length < 7 ||
+    colors.length > 64 ||
+    !colors.every((n) => (n | 0) === n)
+  )
+    throw Error('Invalid colors');
+  const profile = {
+    id,
+    device_hashkey: identity,
+    name: input.name.trim(),
+    team,
+    ...pos,
+    colors_customization: colors,
+    paid_version: false,
+  };
+  for (const field of [
+    'hair_sel',
+    'chest_sel',
+    'mainhand_equipped',
+    'offhand_equipped',
+    'head_equipped',
+    'chest_equipped',
+    'legs_equipped',
+    'feet_equipped',
+    'back_equipped',
+    'hands_equipped',
+    'neck_equipped',
+    'shoulders_equipped',
+    'waist_equipped',
+    'wings_equipped',
+  ]) {
+    const n = input[field] ?? 0;
+    if (!Number.isInteger(n) || n < -32768 || n > 32767)
+      throw Error('Invalid character');
+    profile[field] = n;
+  }
+  return profile;
+}

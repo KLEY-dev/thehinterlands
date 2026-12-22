@@ -1,0 +1,297 @@
+.class public final @Teams
+.super Ljava/lang/Object;
+
+# The preference file belongs to the host world, not the current connection.
+.method public static prefs(@Server)@Prefs
+    .locals 3
+    iget-object v0, p0, @Server->game_instance:@Instance
+    iget-object v0, v0, @Instance->world:@World
+    invoke-static {v0}, @Teams->worldPrefs(@World)@Prefs
+    move-result-object v0
+    return-object v0
+.end method
+
+.method public static worldPrefs(@World)@Prefs
+    .locals 3
+    move-object v0, p0
+    new-instance v1, Ljava/lang/StringBuilder;
+    const-string v2, "territory-v2:"
+    invoke-direct {v1, v2}, Ljava/lang/StringBuilder;-><init>(@Str)V
+    iget v2, v0, @World->seed:I
+    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    const-string v2, ":"
+    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(@Str)Ljava/lang/StringBuilder;
+    iget-object v0, v0, @World->name:@Str
+    invoke-virtual {v1, v0}, Ljava/lang/StringBuilder;->append(@Str)Ljava/lang/StringBuilder;
+    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()@Str
+    move-result-object v0
+    const-string v1, "UTF-8"
+    invoke-virtual {v0, v1}, @Str->getBytes(@Str)[B
+    move-result-object v0
+    invoke-static {v0}, Ljava/util/UUID;->nameUUIDFromBytes([B)Ljava/util/UUID;
+    move-result-object v0
+    invoke-virtual {v0}, Ljava/util/UUID;->toString()@Str
+    move-result-object v0
+    sget-object v1, Lcom/badlogic/gdx/Gdx;->app:Lcom/badlogic/gdx/Application;
+    invoke-interface {v1, v0}, Lcom/badlogic/gdx/Application;->getPreferences(@Str)@Prefs
+    move-result-object v0
+    return-object v0
+.end method
+
+.method private static member(@Conn)@Str
+    .locals 2
+    iget-object v0, p0, @Conn->player:@Player
+    iget-object v0, v0, @Player->device_hashkey:@Str
+    const-string v1, "member:"
+    invoke-virtual {v1, v0}, @Str->concat(@Str)@Str
+    move-result-object v0
+    return-object v0
+.end method
+
+.method private static ownerKey(I)@Str
+    .locals 2
+    invoke-static {p0}, @Str->valueOf(I)@Str
+    move-result-object v0
+    const-string v1, "owner:"
+    invoke-virtual {v1, v0}, @Str->concat(@Str)@Str
+    move-result-object v0
+    return-object v0
+.end method
+
+.method private static tell(@Server@Conn@Str)V
+    .locals 3
+    iget-object v0, p1, @Conn->player:@Player
+    iget-byte v0, v0, @Player->id_byte:B
+    new-instance v1, @Text
+    invoke-direct {v1, p2, v0}, @Text-><init>(@StrB)V
+    iget-object v2, p0, @Server->server:@Base
+    invoke-virtual {v2, v1, v0}, @Base->OUT_SendReliable(Ljava/lang/Object;B)V
+    return-void
+.end method
+
+# Reflect the authoritative color back to the requester too, even on rejection.
+.method private static sync(@Server@ConnI)V
+    .locals 4
+    iget-object v0, p1, @Conn->player:@Player
+    invoke-static {p2}, Ljava/lang/Byte;->valueOf(B)Ljava/lang/Byte;
+    move-result-object v1
+    iput-object v1, v0, @Player->team:Ljava/lang/Byte;
+    iget-byte v1, v0, @Player->id_byte:B
+    new-instance v2, @Change
+    invoke-direct {v2, v1, p2}, @Change-><init>(BB)V
+    iget-object v3, p0, @Server->server:@Base
+    invoke-virtual {v3, v2}, @Base->OUT_SendReliableToAll(Ljava/lang/Object;)V
+    return-void
+.end method
+
+.method public static restore(@Server@Conn@Initial)V
+    .locals 3
+    invoke-static {p0}, @Teams->prefs(@Server)@Prefs
+    move-result-object v0
+    invoke-static {p1}, @Teams->member(@Conn)@Str
+    move-result-object v1
+    invoke-interface {v0, v1}, @Prefs->getInteger(@Str)I
+    move-result v2
+    iput-byte v2, p2, @Initial->team:B
+    const/4 v0, 0x0
+    iput-byte v0, p1, @Conn->pendingColor:B
+    invoke-static {p0, p1, v2}, @Teams->sync(@Server@ConnI)V
+    return-void
+.end method
+
+.method private static join(@Server@ConnI@Prefs)V
+    .locals 2
+    invoke-static {p1}, @Teams->member(@Conn)@Str
+    move-result-object v0
+    invoke-interface {p3, v0, p2}, @Prefs->putInteger(@StrI)@Prefs
+    invoke-interface {p3}, @Prefs->flush()V
+    const/4 v1, 0x0
+    iput-byte v1, p1, @Conn->pendingColor:B
+    invoke-static {p0, p1, p2}, @Teams->sync(@Server@ConnI)V
+    return-void
+.end method
+
+.method public static request(@Server@ConnLjava/lang/Byte;)V
+    .locals 10
+    if-eqz p1, :done
+    if-eqz p2, :done
+    iget-object v0, p1, @Conn->player:@Player
+    if-eqz v0, :done
+    iget-object v1, v0, @Player->device_hashkey:@Str
+    if-eqz v1, :done
+    invoke-virtual {p2}, Ljava/lang/Byte;->byteValue()B
+    move-result v2
+    if-ltz v2, :done
+    const/4 v3, 0x6
+    if-gt v2, v3, :done
+    invoke-static {p0}, @Teams->prefs(@Server)@Prefs
+    move-result-object v3
+    invoke-static {p1}, @Teams->member(@Conn)@Str
+    move-result-object v4
+    invoke-interface {v3, v4}, @Prefs->getInteger(@Str)I
+    move-result v4
+    const/4 v5, 0x0
+    iput-byte v5, p1, @Conn->pendingColor:B
+    if-eq v4, v2, :reset
+    invoke-static {v4}, @Teams->ownerKey(I)@Str
+    move-result-object v5
+    invoke-interface {v3, v5}, @Prefs->getString(@Str)@Str
+    move-result-object v5
+    invoke-virtual {v1, v5}, @Str->equals(Ljava/lang/Object;)Z
+    move-result v5
+    if-eqz v5, :choose
+    const-string v5, "[Team] Owners stay with their color."
+    invoke-static {p0, p1, v5}, @Teams->tell(@Server@Conn@Str)V
+    goto/16 :reset
+  :choose
+    const/4 v5, 0x2
+    if-lt v2, v5, :join
+    invoke-static {v2}, @Teams->ownerKey(I)@Str
+    move-result-object v5
+    invoke-interface {v3, v5}, @Prefs->getString(@Str)@Str
+    move-result-object v6
+    invoke-virtual {v6}, @Str->length()I
+    move-result v7
+    if-nez v7, :occupied
+    invoke-interface {v3, v5, v1}, @Prefs->putString(@Str@Str)@Prefs
+    const-string v5, "[Team] You own this color. New members need your approval."
+    invoke-static {p0, p1, v5}, @Teams->tell(@Server@Conn@Str)V
+  :join
+    invoke-static {p0, p1, v2, v3}, @Teams->join(@Server@ConnI@Prefs)V
+    return-void
+  :occupied
+    iget-object v5, p0, @Server->arr_players:Ljava/util/ArrayList;
+    invoke-virtual {v5}, Ljava/util/ArrayList;->iterator()Ljava/util/Iterator;
+    move-result-object v5
+  :loop
+    invoke-interface {v5}, Ljava/util/Iterator;->hasNext()Z
+    move-result v7
+    if-eqz v7, :offline
+    invoke-interface {v5}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+    move-result-object v7
+    check-cast v7, @Conn
+    iget-object v8, v7, @Conn->player:@Player
+    if-eqz v8, :loop
+    iget-object v8, v8, @Player->device_hashkey:@Str
+    invoke-virtual {v6, v8}, @Str->equals(Ljava/lang/Object;)Z
+    move-result v8
+    if-eqz v8, :loop
+    iput-byte v2, p1, @Conn->pendingColor:B
+    new-instance v8, Ljava/lang/StringBuilder;
+    const-string v9, "[Team] Join request from "
+    invoke-direct {v8, v9}, Ljava/lang/StringBuilder;-><init>(@Str)V
+    iget-object v9, v0, @Player->name:@Str
+    invoke-virtual {v8, v9}, Ljava/lang/StringBuilder;->append(@Str)Ljava/lang/StringBuilder;
+    const-string v9, ": /accept "
+    invoke-virtual {v8, v9}, Ljava/lang/StringBuilder;->append(@Str)Ljava/lang/StringBuilder;
+    iget-object v9, v0, @Player->name:@Str
+    invoke-virtual {v8, v9}, Ljava/lang/StringBuilder;->append(@Str)Ljava/lang/StringBuilder;
+    const-string v9, " or /deny "
+    invoke-virtual {v8, v9}, Ljava/lang/StringBuilder;->append(@Str)Ljava/lang/StringBuilder;
+    iget-object v9, v0, @Player->name:@Str
+    invoke-virtual {v8, v9}, Ljava/lang/StringBuilder;->append(@Str)Ljava/lang/StringBuilder;
+    invoke-virtual {v8}, Ljava/lang/StringBuilder;->toString()@Str
+    move-result-object v8
+    invoke-static {p0, v7, v8}, @Teams->tell(@Server@Conn@Str)V
+    const-string v5, "[Team] Request sent. Waiting for the owner."
+    goto :notice
+  :offline
+    const-string v5, "[Team] Owner offline. Try again when they return."
+  :notice
+    invoke-static {p0, p1, v5}, @Teams->tell(@Server@Conn@Str)V
+  :reset
+    invoke-static {p0, p1, v4}, @Teams->sync(@Server@ConnI)V
+  :done
+    return-void
+.end method
+
+.method public static command(@Server@Conn@Str)Z
+    .locals 7
+    if-eqz p2, :pass
+    const-string v0, "/accept "
+    invoke-virtual {p2, v0}, @Str->startsWith(@Str)Z
+    move-result v0
+    const/16 v1, 0x8
+    if-nez v0, :parse
+    const-string v2, "/deny "
+    invoke-virtual {p2, v2}, @Str->startsWith(@Str)Z
+    move-result v2
+    if-eqz v2, :pass
+    const/4 v1, 0x6
+  :parse
+    iget-object v2, p1, @Conn->player:@Player
+    if-eqz v2, :handled
+    invoke-virtual {p2, v1}, @Str->substring(I)@Str
+    move-result-object v1
+    invoke-virtual {v1}, @Str->trim()@Str
+    move-result-object v1
+    invoke-virtual {v1}, @Str->length()I
+    move-result v3
+    if-eqz v3, :invalid
+    # Match a unique full name among verified online players. The name only
+    # selects the request; ownership is still checked against the verified key.
+    iget-object v3, p0, @Server->arr_players:Ljava/util/ArrayList;
+    invoke-virtual {v3}, Ljava/util/ArrayList;->iterator()Ljava/util/Iterator;
+    move-result-object v3
+    const/4 v4, 0x0
+  :next_name
+    invoke-interface {v3}, Ljava/util/Iterator;->hasNext()Z
+    move-result v5
+    if-eqz v5, :matched
+    invoke-interface {v3}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+    move-result-object v5
+    check-cast v5, @Conn
+    iget-boolean v6, v5, @Conn->verified:Z
+    if-eqz v6, :next_name
+    iget-object v6, v5, @Conn->player:@Player
+    if-eqz v6, :next_name
+    iget-object v6, v6, @Player->name:@Str
+    if-eqz v6, :next_name
+    invoke-virtual {v6}, @Str->trim()@Str
+    move-result-object v6
+    invoke-virtual {v1, v6}, @Str->equalsIgnoreCase(@Str)Z
+    move-result v6
+    if-eqz v6, :next_name
+    if-nez v4, :ambiguous
+    move-object v4, v5
+    goto :next_name
+  :matched
+    if-eqz v4, :invalid
+    move-object v1, v4
+    iget-byte v3, v1, @Conn->pendingColor:B
+    if-eqz v3, :invalid
+    invoke-static {p0}, @Teams->prefs(@Server)@Prefs
+    move-result-object v4
+    invoke-static {v3}, @Teams->ownerKey(I)@Str
+    move-result-object v5
+    invoke-interface {v4, v5}, @Prefs->getString(@Str)@Str
+    move-result-object v5
+    iget-object v6, v2, @Player->device_hashkey:@Str
+    invoke-virtual {v5, v6}, @Str->equals(Ljava/lang/Object;)Z
+    move-result v5
+    if-eqz v5, :invalid
+    if-eqz v0, :deny
+    invoke-static {p0, v1, v3, v4}, @Teams->join(@Server@ConnI@Prefs)V
+    const-string v2, "[Team] Request accepted."
+    goto :reply
+  :deny
+    const/4 v2, 0x0
+    iput-byte v2, v1, @Conn->pendingColor:B
+    const-string v2, "[Team] Request denied."
+  :reply
+    invoke-static {p0, v1, v2}, @Teams->tell(@Server@Conn@Str)V
+    goto :feedback
+  :ambiguous
+    const-string v2, "[Team] More than one player has that name. Ask one to rename."
+    goto :feedback
+  :invalid
+    const-string v2, "[Team] No matching request for your team."
+  :feedback
+    invoke-static {p0, p1, v2}, @Teams->tell(@Server@Conn@Str)V
+  :handled
+    const/4 v0, 0x1
+    return v0
+  :pass
+    const/4 v0, 0x0
+    return v0
+.end method

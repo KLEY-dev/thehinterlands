@@ -1,0 +1,404 @@
+import { randomBytes } from 'node:crypto';
+import { authenticate, character } from './login.js';
+import {
+  Terrain,
+  AIR,
+  LEAF,
+  TILE,
+  PIXELS,
+  SIDE,
+  chunkId,
+  spawn,
+  drop,
+} from './terrain.js';
+
+const grid = 16;
+const inRange = (n, max) => Number.isInteger(n) && n >= 0 && n < max;
+const validPoint = ({ x, y }) =>
+  Number.isFinite(x) &&
+  Number.isFinite(y) &&
+  x >= 0 &&
+  y >= 0 &&
+  x < PIXELS &&
+  y < PIXELS;
+const byte = (n) => (Number.isInteger(n) && n >= -128 && n <= 127 ? n : 0);
+const norm = (name) => name.trim().toLowerCase();
+const clock = () => Math.floor(Date.now() / 1000) % 1440;
+export const frame = (kind, data) => kind + '\n' + JSON.stringify(data);
+function send(p, kind, data) {
+  p.socket.send(frame(kind, data));
+}
+function notice(p, text) {
+  send(p, 'NetText2', { id: p.id, text: '[World] ' + text });
+}
+
+export class World {
+  constructor(sql) {
+    this.sql = sql;
+    this.sessions = new Set();
+    this.terrain = new Terrain(sql);
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS claims (x INTEGER,y INTEGER,owner TEXT UNIQUE,name TEXT,editors TEXT,PRIMARY KEY(x,y))',
+    );
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS players (identity TEXT PRIMARY KEY,team INTEGER NOT NULL DEFAULT 0,leader INTEGER UNIQUE,x REAL,y REAL)',
+    );
+  }
+  get online() {
+    return [...this.sessions].filter((p) => p.profile);
+  }
+  broadcast(kind, data, exclude, chunk) {
+    const message = frame(kind, data);
+    for (const p of this.online)
+      if (p !== exclude && (chunk === undefined || p.loaded.has(chunk)))
+        p.socket.send(message);
+  }
+  connect(socket) {
+    let id = 1;
+    while ([...this.sessions].some((p) => p.id === id)) id++;
+    if (id > 8) throw Error('World full');
+    const now = Date.now();
+    const p = {
+      socket,
+      id,
+      loaded: new Set(),
+      deadline: now + 60000,
+      window: now,
+      count: 0,
+      lastSave: now,
+      lastClock: now,
+    };
+    this.sessions.add(p);
+    send(p, 'Ready', id);
+    return p;
+  }
+  save(p) {
+    this.sql.exec(
+      'UPDATE players SET x=?,y=? WHERE identity=?',
+      p.profile.x,
+      p.profile.y,
+      p.key,
+    );
+    p.lastSave = Date.now();
+  }
+  leave(p) {
+    if (!this.sessions.delete(p) || !p.profile) return;
+    this.save(p);
+    this.broadcast('PlayerDisconnect', { player_id: p.id });
+  }
+  receive(p, message) {
+    if (!this.sessions.has(p)) return;
+    if (typeof message !== 'string' || message.length > 8192)
+      throw Error('Invalid frame');
+    const now = Date.now();
+    if (now - p.window >= 1000) {
+      p.window = now;
+      p.count = 0;
+    }
+    if (++p.count > 180) throw Error('Request limit');
+    const split = message.indexOf('\n'),
+      kind = message.slice(0, split),
+      data = JSON.parse(message.slice(split + 1));
+    if (split < 1 || !data || typeof data !== 'object' || Array.isArray(data))
+      throw Error('Invalid message');
+    if (!p.profile) {
+      if (kind !== 'Login') return;
+      if (!data.profile && !p.nonce) {
+        p.nonce = randomBytes(32);
+        return send(p, 'Login', { nonce: Array.from(new Int8Array(p.nonce)) });
+      }
+      return this.login(p, data);
+    }
+    switch (kind) {
+      case 'PlayerUpdateUDP': {
+        if (!validPoint(data)) return;
+        const { x, y } = data;
+        // The Android client handles physics. Limit sudden map jumps and chunk floods.
+        const dt = Math.min(4, (now - p.lastMove) / 1000);
+        if (Math.hypot(x - p.profile.x, y - p.profile.y) > 640 + dt * 2000)
+          return;
+        p.lastMove = now;
+        Object.assign(p.profile, { x, y });
+        this.stream(p);
+        this.broadcast(kind, { id_player: p.id, x, y, dir: byte(data.dir) }, p);
+        if (now - p.lastSave > 30000) this.save(p);
+        if (now - p.lastClock > 30000) {
+          send(p, 'ServerTime', { time_mins: clock() });
+          p.lastClock = now;
+        }
+        break;
+      }
+      case 'PlayerUpdateTCP':
+        this.broadcast(
+          kind,
+          {
+            id_player: p.id,
+            UI_open_type: byte(data.UI_open_type),
+            blink_on: !!data.blink_on,
+            chat_open: !!data.chat_open,
+            curr_anim: byte(data.curr_anim),
+            curr_anim_track2: byte(data.curr_anim_track2),
+            shield_size: byte(data.shield_size),
+            shooting_angle: (data.shooting_angle << 16) >> 16,
+          },
+          p,
+        );
+        break;
+      case 'NetText2':
+        return this.chat(p, data.text);
+      case 'PlayerTeamChange':
+        return this.team(p, data.new_team);
+      case 'QuadOwnClaim':
+      case 'QuadOwnRelease':
+      case 'QuadOwnChangeAccess':
+        return this.claim(p, kind, data);
+      case 'TileSetTypeFG':
+      case 'TileSetTypeBG':
+      case 'TileFGToBG':
+      case 'TileBGToFG':
+        return this.edit(p, kind, data);
+    }
+  }
+  login(p, data) {
+    const key = authenticate(p, data);
+    if (this.online.some((other) => other.key === key))
+      throw Error('Already online');
+    const [saved] = this.sql.exec(
+      'SELECT * FROM players WHERE identity=?',
+      key,
+    );
+    const pos = saved && validPoint(saved) ? { x: saved.x, y: saved.y } : spawn;
+    const profile = character(data.profile, key, p.id, saved?.team ?? 0, pos);
+    if (
+      this.online.some(
+        (other) => norm(other.profile.name) === norm(profile.name),
+      )
+    )
+      throw Error('Name in use');
+    this.sql.exec('INSERT OR IGNORE INTO players(identity) VALUES(?)', key);
+    this.sql.exec(
+      'UPDATE claims SET name=? WHERE owner=? AND name<>?',
+      profile.name,
+      key,
+      profile.name,
+    );
+    Object.assign(p, {
+      key,
+      profile,
+      lastMove: Date.now(),
+      leader: saved?.leader,
+    });
+    send(p, 'PlayerPosInitial', pos);
+    send(p, 'QuadTreeDef', { width: PIXELS, height: PIXELS, max_size: 2560 });
+    this.stream(p);
+    send(p, 'ServerTime', { time_mins: clock() });
+    send(p, 'QuadOwnedDefNetwork', {
+      quad_owned_width: grid,
+      quad_owned_height: grid,
+    });
+    for (const claim of this.sql.exec('SELECT * FROM claims'))
+      this.sendClaim(claim, p);
+    for (const other of this.online)
+      if (other !== p) send(p, 'PlayerInitial', other.profile);
+    this.broadcast('PlayerInitial', profile, p);
+    send(p, 'PlayerTeamChange', { id: p.id, new_team: profile.team });
+    send(p, 'Finished', { type: -128 });
+    notice(p, 'Connected to The HinterLands. Type /helpworld for commands.');
+  }
+  stream(p) {
+    const cx = Math.floor(p.profile.x / (LEAF * TILE)),
+      cy = Math.floor(p.profile.y / (LEAF * TILE));
+    if (p.cx === cx && p.cy === cy) return;
+    p.cx = cx;
+    p.cy = cy;
+    for (let x = cx - 1; x <= cx + 1; x++)
+      for (let y = cy - 1; y <= cy + 1; y++) {
+        const id = x + 16 * y;
+        if (!inRange(x, 16) || !inRange(y, 16) || p.loaded.has(id)) continue;
+        for (const fg of [false, true]) {
+          const rects = this.terrain.rectangles(id, fg);
+          for (let i = 0; i < Math.max(1, rects.length); i += 128) {
+            send(p, 'QuadWithRects', {
+              quad_min_x: x,
+              quad_min_y: y,
+              is_fg: fg,
+              last_for_quad: fg && i + 128 >= rects.length,
+              rectangles: rects.slice(i, i + 128),
+            });
+          }
+        }
+        p.loaded.add(id);
+      }
+  }
+  claimAt(x, y) {
+    return [
+      ...this.sql.exec('SELECT * FROM claims WHERE x=? AND y=?', x, y),
+    ][0];
+  }
+  sendClaim({ x, y, owner, name, editors }, to) {
+    const packet = {
+      x_pos: x,
+      y_pos: y,
+      owner_info: owner ? 2 : 0,
+      owner_name: name || '',
+      owner_device_hashkey: owner || '',
+      editors_device_hashkey: JSON.parse(editors || '[]'),
+      minutes_till_free: 0,
+    };
+    if (to) send(to, 'OwnedQuadNetwork', packet);
+    else this.broadcast('OwnedQuadNetwork', packet);
+  }
+  claim(
+    p,
+    kind,
+    { x_pos: x, y_pos: y, device_hashkey_user: target, request_type: action },
+  ) {
+    if (!inRange(x, grid) || !inRange(y, grid)) return;
+    const old = this.claimAt(x, y);
+    if (kind === 'QuadOwnClaim') {
+      if (
+        old ||
+        [...this.sql.exec('SELECT 1 FROM claims WHERE owner=?', p.key)].length
+      )
+        return notice(p, 'Already claimed or one-claim limit reached.');
+      this.sql.exec(
+        'INSERT INTO claims VALUES(?,?,?,?,?)',
+        x,
+        y,
+        p.key,
+        p.profile.name,
+        '[]',
+      );
+    } else if (old?.owner !== p.key)
+      return notice(p, 'Only the owner can change this claim.');
+    else if (kind === 'QuadOwnRelease') {
+      this.sql.exec('DELETE FROM claims WHERE x=? AND y=?', x, y);
+      return this.sendClaim({ x, y });
+    } else {
+      const editors = new Set(JSON.parse(old.editors));
+      if (
+        action === 0 &&
+        this.online.some((other) => other.key === target) &&
+        editors.size < 32
+      )
+        editors.add(target);
+      else if (action === 1) editors.delete(target);
+      else return;
+      this.sql.exec(
+        'UPDATE claims SET editors=? WHERE x=? AND y=?',
+        JSON.stringify([...editors]),
+        x,
+        y,
+      );
+    }
+    this.sendClaim(this.claimAt(x, y));
+  }
+  edit(p, kind, data) {
+    if (!validPoint(data)) return;
+    const x = Math.floor(data.x / TILE),
+      y = Math.floor(data.y / TILE),
+      chunk = chunkId(x, y);
+    if (!p.loaded.has(chunk)) return;
+    const claim = this.claimAt(
+      Math.floor((x * grid) / SIDE),
+      Math.floor((y * grid) / SIDE),
+    );
+    const fg = kind === 'TileSetTypeFG' || kind === 'TileFGToBG',
+      toggle = kind === 'TileFGToBG' || kind === 'TileBGToFG';
+    const old = this.terrain.get(x, y, fg),
+      other = this.terrain.get(x, y, !fg);
+    const point = { x: x * TILE + 16, y: y * TILE + 16 };
+    const blocked =
+      claim &&
+      claim.owner !== p.key &&
+      !JSON.parse(claim.editors).includes(p.key);
+    const invalid = toggle
+      ? old === AIR || other !== AIR
+      : !inRange(data.type - AIR, 37) ||
+        !Number.isInteger(data.type) ||
+        (old !== AIR && data.type !== AIR);
+    if (
+      blocked ||
+      invalid ||
+      Math.hypot(point.x - p.profile.x, point.y - p.profile.y) > 512
+    ) {
+      // The game applies local edits optimistically. Resync both layers on denial.
+      for (const layer of [true, false]) {
+        const type = this.terrain.get(x, y, layer),
+          packet = layer ? 'TileSetTypeFG' : 'TileSetTypeBG';
+        send(p, packet, { ...point, type: AIR });
+        if (type !== AIR) send(p, packet, { ...point, type });
+      }
+      return;
+    }
+    if (toggle) {
+      this.terrain.set(x, y, fg, AIR);
+      this.terrain.set(x, y, !fg, old);
+      this.broadcast(kind, point, p, chunk);
+    } else if (old !== data.type) {
+      this.terrain.set(x, y, fg, data.type);
+      this.broadcast(kind, { ...point, type: data.type }, p, chunk);
+      if (data.type === AIR && drop(old))
+        send(p, 'InventoryAdd', { item_type: drop(old), item_count: 1 });
+    }
+  }
+  join(p, color, owner = false) {
+    if (owner) p.leader = color;
+    p.pending = null;
+    p.profile.team = color;
+    this.sql.exec(
+      'UPDATE players SET team=?,leader=? WHERE identity=?',
+      color,
+      p.leader ?? null,
+      p.key,
+    );
+    this.broadcast('PlayerTeamChange', { id: p.id, new_team: color });
+  }
+  team(p, color) {
+    if (!inRange(color, 7)) return;
+    p.pending = null;
+    send(p, 'PlayerTeamChange', { id: p.id, new_team: p.profile.team });
+    if (p.profile.team === color) return;
+    if (p.leader) return notice(p, 'Owners stay with their color.');
+    if (color < 2) return this.join(p, color);
+    const [leader] = this.sql.exec(
+      'SELECT identity FROM players WHERE leader=?',
+      color,
+    );
+    if (!leader) {
+      this.join(p, color, true);
+      return notice(p, 'You own this color.');
+    }
+    const owner = this.online.find((o) => o.key === leader.identity);
+    if (!owner) return notice(p, 'Team owner offline.');
+    p.pending = color;
+    notice(
+      owner,
+      `Join request: /accept ${p.profile.name} or /deny ${p.profile.name}`,
+    );
+    notice(p, 'Waiting for team approval.');
+  }
+  chat(p, text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 365) return;
+    const command = /^\/(accept|deny)\s+(.+)$/i.exec(text);
+    if (command) {
+      const target = this.online.find(
+        (o) => norm(o.profile.name) === norm(command[2]),
+      );
+      if (!p.leader || target?.pending !== p.leader)
+        return notice(p, 'No matching request for your team.');
+      const accept = command[1].toLowerCase() === 'accept';
+      target.pending = null;
+      if (accept) this.join(target, p.leader);
+      for (const member of [p, target])
+        notice(member, accept ? 'Request accepted.' : 'Request denied.');
+    } else if (text === '/helpworld')
+      notice(
+        p,
+        'Choose a color in Social. Owners: /accept Name or /deny Name. /online lists players.',
+      );
+    else if (text === '/online')
+      notice(p, this.online.map((o) => o.profile.name).join(', '));
+    else this.broadcast('NetText2', { id: p.id, text }, p);
+  }
+}
