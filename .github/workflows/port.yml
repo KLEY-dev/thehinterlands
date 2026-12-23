@@ -1,7 +1,7 @@
 name: Compile original game for browsers
 on:
   push:
-    paths: ['browser/port/src/**', 'browser/port/saves.js', 'browser/port/controls.js', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
+    paths: ['browser/port/src/**', 'browser/port/saves.js', 'browser/port/controls.js', 'browser/port/cloud.js', 'browser/port/prepare.py', 'mod/backup/CloudMotion.java', 'mod/*.py', 'mod/*.in', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
 permissions:
   contents: read
 jobs:
@@ -40,14 +40,14 @@ jobs:
         id: portable
         with:
           path: browser/port/build/portable
-          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
+          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py', 'browser/port/prepare.py') }}
       - if: steps.portable.outputs.cache-hit != 'true'
         run: python3 ios/prepare.py --vanilla-web
       - if: steps.portable.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: browser/port/build/portable
-          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
+          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py', 'browser/port/prepare.py') }}
       - name: Translate game bytecode
         shell: bash
         run: |

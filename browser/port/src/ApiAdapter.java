@@ -21,6 +21,18 @@ final class ApiAdapter extends ClassRemapper {
                 super.visitMethodInsn(INVOKESTATIC,"port/BrowserApi",method,desc,false);
             }
             @Override public void visitMethodInsn(int op,String owner,String name,String desc,boolean iface) {
+                // Floating labels (including damage and pickups) have no wrap box.
+                // In newer libGDX a zero target width wraps after every glyph.
+                // Keep the APK's alignment, shader and explicit line breaks.
+                if (className.equals("com/ackmi/the_hinterlands/ui/Text")) {
+                    if (owner.equals("com/ackmi/basics/ui/FontRef") &&
+                            (name.equals("drawMultiLine") || name.equals("drawWrapped"))) name = "draw";
+                    if (owner.equals("com/badlogic/gdx/graphics/g2d/GlyphLayout") &&
+                            name.equals("<init>") && desc.endsWith("FIZ)V")) {
+                        visitInsn(POP);
+                        visitInsn(ICONST_0); // measure with wrap=false, too
+                    }
+                }
                 // Kryo passes null for zero constructor arguments. Android accepts
                 // that spelling, whereas TeaVM expects an empty parameter array.
                 if (className.equals("com/esotericsoftware/kryo/Kryo$DefaultInstantiatorStrategy") &&
