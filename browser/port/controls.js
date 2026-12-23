@@ -2,7 +2,7 @@
 window.hlInput = (() => {
   let last = 0, time = 0, pending = false, release;
   const input = {
-    keys: [], wheel: 0, shield: false, mouse: false,
+    keys: [], menuKeys: false, wheel: 0, shield: false, mouse: false,
     endFrame() {
       pending = false;
       if (release) {
@@ -13,8 +13,15 @@ window.hlInput = (() => {
     },
   };
   addEventListener('keydown', e => {
-    if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.target.isContentEditable ||
+    if (e.altKey || e.ctrlKey || e.metaKey || e.target.isContentEditable ||
         /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.code === 'Tab') {
+      if (!input.menuKeys || e.shiftKey || !/^(CANVAS|BODY)$/.test(e.target.tagName)) return;
+      e.preventDefault(); // Keep focus in the game, including during key repeat.
+      if (!e.repeat) input.keys.push(6);
+    }
+    if (e.repeat) return;
+    if (e.code === 'KeyC') input.keys.push(5);
     if (e.code === 'KeyF') input.shield = true;
     if (e.code === 'KeyE') input.keys.push(4);
     const slot = /^(Digit|Numpad)[123]$/.test(e.code) ? Number(e.code.slice(-1)) : 0;

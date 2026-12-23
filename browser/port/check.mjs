@@ -40,7 +40,8 @@ try {
   const log = (text) => {
     if (messages.has(text)) return;
     messages.add(text);
-    console.log('::notice::' + text.slice(0, 1200).replace(/[\r\n%]/g, ' '));
+    const prefix = /^(Toggled|APK |Reopened|Error|page\.|\{)/.test(text) ? '::notice::' : '';
+    console.log(prefix + text.slice(0, 1200).replace(/[\r\n%]/g, ' '));
   };
   page.on('console', (m) => {
     if (m.type() === 'error' || /HinterLands:|Exception|Error/.test(m.text()))
@@ -72,8 +73,8 @@ try {
     await page.waitForTimeout(2200);
     await page.screenshot({ path: 'menu.png' });
     const tap = async (x, y) => {
-      await page.mouse.click(x, y, { delay: 200 });
-      await page.waitForTimeout(900);
+      await page.mouse.click(x, y, { delay: 350 });
+      await page.waitForTimeout(1400);
     };
     // Touch the real APK controls, never set game state through the test hook.
     await tap(480, 362); // Single Player
@@ -91,6 +92,7 @@ try {
       null,
       { timeout: 45000 },
     );
+    await page.waitForFunction(() => window.hudState?.zoom > 0);
     await page.waitForTimeout(5500);
     const before = await page.evaluate(() => window.playerPosition);
     await page.mouse.move(90, 505);
@@ -135,6 +137,26 @@ try {
     await hud(() => window.hudState.inventory);
     await page.keyboard.press('e');
     await hud(() => !window.hudState.inventory);
+    for (const [key, panel] of [
+      ['c', 'crafting'],
+      ['Tab', 'map'],
+    ]) {
+      await page.keyboard.down(key);
+      await hud((name) => window.hudState[name], panel);
+      await page.keyboard.down(key); // repeat must not toggle the panel closed
+      await page.keyboard.up(key);
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          ),
+      );
+      if (!(await page.evaluate((name) => window.hudState[name], panel)))
+        throw Error(panel + ' closed on repeat');
+      await page.keyboard.press(key);
+      await hud((name) => !window.hudState[name], panel);
+      log('Toggled ' + panel + ' with ' + key);
+    }
     await page.keyboard.down('f');
     await hud(() => window.hudState.shield);
     await page.keyboard.up('f');
@@ -158,9 +180,23 @@ try {
     await hud(() => !window.hudState.light);
     await page.mouse.click(530, 280, { button: 'right' });
     await hud(() => window.hudState.heavy !== -1);
-    log('APK inventory, shield, wheel, all three pickers and sword attacks passed');
+    log(
+      'APK inventory, shield, wheel, all three pickers and sword attacks passed',
+    );
     if ([...messages].some((m) => m.includes('KryoException')))
       throw Error('Serialization failed');
+  } catch (error) {
+    log(String(error.stack || error));
+    log(
+      await page.evaluate(() =>
+        JSON.stringify({
+          position: window.playerPosition,
+          hud: window.hudState,
+          active: document.activeElement.tagName,
+        }),
+      ),
+    );
+    throw error;
   } finally {
     await page.screenshot({ path: 'world.png' });
   }
