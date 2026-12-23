@@ -135,6 +135,17 @@ try {
     await hud(() => window.hudState.inventory);
     await page.keyboard.press('e');
     await hud(() => !window.hudState.inventory);
+    for (const [key, panel] of [['c', 'crafting'], ['Tab', 'map']]) {
+      await page.keyboard.down(key);
+      await hud((name) => window.hudState[name], panel);
+      await page.keyboard.down(key); // repeat must not toggle the panel closed
+      await page.keyboard.up(key);
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      if (!(await page.evaluate(name => window.hudState[name], panel))) throw Error(panel + ' closed on repeat');
+      await page.keyboard.press(key);
+      await hud((name) => !window.hudState[name], panel);
+      log('Toggled ' + panel + ' with ' + key);
+    }
     await page.keyboard.down('f');
     await hud(() => window.hudState.shield);
     await page.keyboard.up('f');
