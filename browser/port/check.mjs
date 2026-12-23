@@ -40,7 +40,8 @@ try {
   const log = (text) => {
     if (messages.has(text)) return;
     messages.add(text);
-    console.log('::notice::' + text.slice(0, 1200).replace(/[\r\n%]/g, ' '));
+    const prefix = /^(Toggled|APK |Reopened|Error|page\.|\{)/.test(text) ? '::notice::' : '';
+    console.log(prefix + text.slice(0, 1200).replace(/[\r\n%]/g, ' '));
   };
   page.on('console', (m) => {
     if (m.type() === 'error' || /HinterLands:|Exception|Error/.test(m.text()))

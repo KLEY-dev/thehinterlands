@@ -33,7 +33,7 @@ public final class Desktop {
             return;
         }
         GameUI ui = s.game_ui;
-        menuKeys(s.my_char.UI_open_type == PlayerNew.UI_OPEN_NONE || ui.window_social.visible);
+        menuKeys(true); // Reserve Tab through the frame when another panel closes.
         for (int k; (k = key()) != 0;) {
             boolean play = s.my_char.UI_open_type == PlayerNew.UI_OPEN_NONE;
             if (k == 4 && (play || ui.inventory_elder.visible))
