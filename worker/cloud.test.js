@@ -28,9 +28,9 @@ function response(key, name, nonce) {
   };
 }
 
-async function open(mf, url = endpoint) {
+async function open(mf, url = endpoint, headers) {
   const res = await mf.dispatchFetch(url, {
-    headers: {
+    headers: headers ?? {
       Upgrade: 'websocket',
       'X-World-Password': 'private',
       'X-Hinterlands-Entities': '2',
@@ -38,6 +38,11 @@ async function open(mf, url = endpoint) {
     },
   });
   assert.equal(res.status, 101);
+  if (headers)
+    assert.equal(
+      res.headers.get('Sec-WebSocket-Protocol'),
+      'hinterlands.cloud4',
+    );
   const socket = res.webSocket,
     messages = [];
   socket.addEventListener('message', ({ data }) => {
@@ -2069,4 +2074,40 @@ test('position fanout skips distant players and resyncs even a stationary mob on
   update(false);
   assert.equal(out.length, 2);
   assert.equal(JSON.parse(out[1].split('\n')[1]).x, mob.x);
+});
+
+test('workerd: same-origin browser and APK share a signed world, including locked worlds', async (t) => {
+  const mf = runtime();
+  t.after(() => mf.dispose());
+  const browser = {
+    Upgrade: 'websocket',
+    Origin: 'https://example.test',
+    'Sec-WebSocket-Protocol':
+      'hinterlands.cloud4, password.' +
+      Buffer.from('private').toString('base64url'),
+  };
+  for (const invalid of [
+    { Origin: 'https://other.test' },
+    { Origin: '' },
+    { 'Sec-WebSocket-Protocol': 'hinterlands.cloud4' },
+    { 'Sec-WebSocket-Protocol': 'hinterlands.cloud4, password.wrong' },
+  ]) {
+    const response = await mf.dispatchFetch(endpoint, {
+      headers: { ...browser, ...invalid },
+    });
+    assert.equal(response.status, 403);
+  }
+  const pc = await open(mf, endpoint, browser);
+  assert.equal(
+    (await (await mf.dispatchFetch('https://example.test/health')).json())
+      .online,
+    0,
+  );
+  pc.send('Login', response(pair(), 'Browser', pc.nonce));
+  await pc.wait('Finished');
+  const apk = await login(mf, pair(), 'Android');
+  assert.equal((await apk.wait('PlayerInitial')).name, 'Browser');
+  assert.equal((await pc.wait('PlayerInitial')).name, 'Android');
+  pc.socket.close();
+  apk.socket.close();
 });

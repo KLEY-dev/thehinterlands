@@ -47,7 +47,18 @@ public final class Offline {
                         }
                     };
                 }
-                // Some floating labels have no usable wrapping box. Newer libGDX
+                // The old iterative fitter can stop at a scale that still wraps a name
+                // one character at a time. Measure the unbroken label before drawing.
+                if (cls.equals("com/ackmi/basics/ui/TextFitToContainer") && name.equals("ScaleWrapped")) {
+                    method.visitCode();
+                    method.visitVarInsn(ALOAD, 0);
+                    method.visitMethodInsn(INVOKESTATIC, "port/BrowserApi", "fitLabel", "(L" + cls + ";)V", false);
+                    method.visitInsn(RETURN);
+                    method.visitMaxs(0, 0);
+                    method.visitEnd();
+                    return null;
+                }
+                // Some UI labels have no usable wrapping box. Newer libGDX
                 // splits even a single word into glyphs when given a tiny width.
                 if (cls.equals("com/ackmi/basics/ui/FontRef") && name.equals("drawWrapped")) {
                     return new MethodVisitor(ASM9, method) {

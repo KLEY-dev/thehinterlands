@@ -6,6 +6,17 @@ import com.badlogic.gdx.Gdx;
 
 /** Library API compatibility for the DEX-era Java and libGDX calls. */
 public final class BrowserApi {
+    public static void fitLabel(com.ackmi.basics.ui.TextFitToContainer label) {
+        label.font.setScale(1f);
+        var layout = new com.badlogic.gdx.graphics.g2d.GlyphLayout(label.font.GetFont(), label.GetText());
+        float width = Math.max(1, label.parent.width - 1);
+        float height = Math.max(1, label.parent.height);
+        label.font_scale = Math.min(5f, Math.min(width / Math.max(1, layout.width),
+                height / Math.max(1, layout.height)));
+        label.centered_x = label.centered_y = true;
+        label.FontSizeChanged();
+    }
+
     public static float wrapWidth(com.ackmi.basics.ui.FontRef ref, CharSequence text, float width) {
         var font = ref.GetFont();
         if (text == null || text.length() < 2 || width >= 4 * font.getCapHeight()) return width;

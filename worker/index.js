@@ -1,6 +1,15 @@
+import { Buffer } from 'node:buffer';
 import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
 import { CAPACITY, World } from './world.js';
+
+const browserProtocol = 'hinterlands.cloud4';
+function browserUpgrade(request) {
+  return (
+    request.headers.get('Sec-WebSocket-Protocol')?.split(',')[0].trim() ===
+    browserProtocol
+  );
+}
 
 export default {
   fetch(request, env) {
@@ -23,7 +32,21 @@ export default {
     if (url.pathname === '/play') {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
         return env.ASSETS.fetch(new URL('/', url));
-      if (
+      // Browser WebSocket constructors cannot set Android's custom headers.
+      // Select only the public protocol, never echo a password or put it in a URL.
+      if (browserUpgrade(request)) {
+        if (request.headers.get('Origin') !== url.origin)
+          return new Response('Wrong origin', { status: 403 });
+        const offered = request.headers
+          .get('Sec-WebSocket-Protocol')
+          .split(',');
+        if (
+          env.WORLD_PASSWORD &&
+          offered[1]?.trim() !==
+            'password.' + Buffer.from(env.WORLD_PASSWORD).toString('base64url')
+        )
+          return new Response('Wrong password', { status: 403 });
+      } else if (
         env.WORLD_PASSWORD &&
         request.headers.get('X-World-Password') !== env.WORLD_PASSWORD
       )
@@ -85,7 +108,8 @@ export class HinterlandsWorld extends DurableObject {
     this.world ??= new World(this.sql, legacy);
     if (url.pathname === '/admin/restart' && request.method === 'POST')
       return this.restart(legacy);
-    if (request.headers.get('X-Hinterlands-Protocol') !== '4')
+    const browser = browserUpgrade(request);
+    if (!browser && request.headers.get('X-Hinterlands-Protocol') !== '4')
       return new Response('Update Hinterlands.apk for world inventories', {
         status: 426,
       });
@@ -132,6 +156,10 @@ export class HinterlandsWorld extends DurableObject {
     });
     server.addEventListener('close', () => end(1000, 'Disconnected'));
     server.addEventListener('error', () => end(4003, 'Connection error'));
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers: browser ? { 'Sec-WebSocket-Protocol': browserProtocol } : {},
+    });
   }
 }
