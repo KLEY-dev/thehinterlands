@@ -128,6 +128,37 @@ try {
       { timeout: 30000 },
     );
     log('Reopened saved character and world after reload');
+    const hud = (predicate, value) =>
+      page.waitForFunction(predicate, value, { timeout: 5000 });
+    await hud(() => window.hudState?.zoom > 0);
+    await page.keyboard.press('e');
+    await hud(() => window.hudState.inventory);
+    await page.keyboard.press('e');
+    await hud(() => !window.hudState.inventory);
+    await page.keyboard.down('f');
+    await hud(() => window.hudState.shield);
+    await page.keyboard.up('f');
+    await hud(() => !window.hudState.shield);
+    await page.mouse.move(530, 280);
+    const zoom = await page.evaluate(() => window.hudState.zoom);
+    await page.mouse.wheel(0, 120);
+    await hud((before) => window.hudState.zoom < before, zoom);
+    const out = await page.evaluate(() => window.hudState.zoom);
+    await page.mouse.wheel(0, -120);
+    await hud((before) => window.hudState.zoom > before, out);
+    for (const slot of [2, 3, 1]) {
+      await page.keyboard.press(String(slot));
+      await page.keyboard.press(String(slot));
+      await hud((key) => window.hudState.slot === key, slot);
+    }
+    await page.keyboard.press('1');
+    await hud(() => window.hudState.slot === 0);
+    await page.mouse.click(530, 280);
+    await hud(() => window.hudState.light);
+    await hud(() => !window.hudState.light);
+    await page.mouse.click(530, 280, { button: 'right' });
+    await hud(() => window.hudState.heavy !== -1);
+    log('APK inventory, shield, wheel, all three pickers and sword attacks passed');
     if ([...messages].some((m) => m.includes('KryoException')))
       throw Error('Serialization failed');
   } finally {

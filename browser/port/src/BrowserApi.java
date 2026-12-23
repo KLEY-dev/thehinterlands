@@ -6,6 +6,13 @@ import com.badlogic.gdx.Gdx;
 
 /** Library API compatibility for the DEX-era Java and libGDX calls. */
 public final class BrowserApi {
+    public static float wrapWidth(com.ackmi.basics.ui.FontRef ref, CharSequence text, float width) {
+        var font = ref.GetFont();
+        if (text == null || text.length() < 2 || width >= 4 * font.getCapHeight()) return width;
+        var layout = new com.badlogic.gdx.graphics.g2d.GlyphLayout(font, text);
+        return Math.max(width, Math.min(layout.width + 1, Gdx.graphics.getWidth() * .9f));
+    }
+
     public static void catchBack(Input input, boolean value) {
         input.setCatchKey(Input.Keys.BACK, value);
     }

@@ -3,6 +3,7 @@ package com.ackmi.the_hinterlands.ui;
 import com.ackmi.basics.common.Game;
 import com.badlogic.gdx.ApplicationListener;
 import com.ackmi.the_hinterlands.ingame.GameScreen;
+import com.ackmi.the_hinterlands.ingame.Desktop;
 import org.teavm.jso.JSBody;
 
 /** Monitor the real APK lifecycle without substituting any screens or drawing calls. */
@@ -22,10 +23,14 @@ public final class Lifecycle implements ApplicationListener {
         System.out.println("HinterLands: created");
     }
     public void render() {
+        Desktop.update(game);
         game.render();
+        Desktop.endFrame();
         if (menuShown) saves.update(game);
-        if (check && game.screen instanceof GameScreen screen && screen.my_char != null)
+        if (check && game.screen instanceof GameScreen screen && screen.my_char != null) {
             observe(screen.my_char.x, screen.my_char.y);
+            Desktop.observe(screen);
+        }
         if (!menuShown && game.screen instanceof LoadingScreen && ((LoadingScreen) game.screen).menu != null) {
             menuShown = true;
             System.out.println("HinterLands: menu initialized");
