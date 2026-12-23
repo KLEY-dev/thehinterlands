@@ -12,7 +12,7 @@ Open `/play` → **Launch browser preview** or go directly to `/native/` after d
 
 **Multiplayer:** Multi Player → Play Game → create or select a character → select **HinterLands Cloud** → right arrow. The browser and Android share the Cloud world. Your browser account is **separate** from Android: the same name does not transfer inventory or ownership. Keep the same browser profile and origin; clearing site data also deletes the account key. No browser support for Android backup/restore, LAN or hosting. Use HTTPS or localhost for WebCrypto.
 
-**PC controls:** Scroll down to zoom out, up to zoom in. Press **E** to toggle inventory, hold **F** to block, left-click to attack with a sword or use a tool, and right-click for a super attack. Select **1** tools/weapons, **2** blocks/items or **3** consumables. Double-tap a number to open its original item picker. Empty slots need a matching inventory item.
+**PC controls:** Scroll down to zoom out, up to zoom in. Press **E** for inventory, **C** for crafting or **Tab** for the map and player list. Press the same key again to close the menu. Hold **F** to block, left-click to attack with a sword or use a tool, and right-click for a super attack. Select **1** tools/weapons, **2** blocks/items or **3** consumables. Double-tap a number to open its original item picker. Empty slots need a matching inventory item.
 
 `npm run dev` and the Wrangler deploy build use Python 3 to unpack the checked-in compiled runtime and original APK resources. [Build and test details](browser/port/README.md). Native Android and iOS releases are separate.
 

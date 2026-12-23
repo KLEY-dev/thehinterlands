@@ -49,8 +49,8 @@ async function join(label) {
   await frames(45);
   await page.waitForTimeout(1200);
   const tap = async (x, y) => {
-    await page.mouse.click(x, y, { delay: 200 });
-    await frames(10);
+    await page.mouse.click(x, y, { delay: 360 });
+    await frames(20);
     await page.waitForTimeout(750);
   };
   await tap(480, 291); // Multi Player
@@ -88,6 +88,18 @@ try {
     await b.page.evaluate(() => hlCloud.identity),
   );
   for (const client of [a, b]) assert(client.packets.has('PlayerInitial'));
+  let map;
+  for (const [key, panel] of [
+    ['c', 'crafting'],
+    ['Tab', 'map'],
+  ]) {
+    await b.page.keyboard.press(key);
+    await b.page.waitForFunction((name) => window.hudState[name], panel);
+    if (panel === 'map') map = await b.page.screenshot();
+    await b.page.keyboard.press(key);
+    await b.page.waitForFunction((name) => !window.hudState[name], panel);
+    console.log('Cloud: toggled', panel);
+  }
   async function chat({ tap, page }, message) {
     await tap(19, 335);
     const input = page.locator('#text_input input').first();
@@ -115,6 +127,7 @@ try {
   // Writing to the watched directory while connected restarts local Wrangler.
   await writeFile('browser/port/build/damage.png', damage);
   await writeFile('browser/port/build/peer.png', peer);
+  await writeFile('browser/port/build/map.png', map);
 } finally {
   for (const browser of browsers) await browser.close();
 }
