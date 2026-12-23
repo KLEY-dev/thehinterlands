@@ -2,56 +2,28 @@ import { DurableObject } from 'cloudflare:workers';
 import { admin } from './admin.js';
 import { CAPACITY, World } from './world.js';
 
-function encodePassword(value) {
-  return btoa(
-    Array.from(new TextEncoder().encode(value), (b) =>
-      String.fromCharCode(b),
-    ).join(''),
-  )
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace(/=+$/, '');
-}
-
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/admin' || url.pathname === '/admin/restart')
       return admin(request, env, url);
-    // Browser navigation opens the game. Keep the existing JSON discovery
-    // response for clients and monitors requesting / without HTML.
-    if (
-      request.method === 'GET' &&
-      url.pathname === '/' &&
-      request.headers.get('Accept')?.includes('text/html')
-    )
-      return env.ASSETS.fetch(request);
     if (request.method !== 'GET')
       return new Response('GET only', { status: 405 });
-    if (url.pathname.startsWith('/client/')) return env.ASSETS.fetch(request);
+    // Browser runtime and Android fallback are static assets. WSS upgrades
+    // still use the original password check and Durable Object below.
+    if (
+      url.pathname.startsWith('/android/') ||
+      url.pathname.startsWith('/native/') ||
+      (url.pathname === '/' &&
+        request.headers.get('Accept')?.includes('text/html'))
+    )
+      return env.ASSETS.fetch(request);
     if (!['/', '/health', '/play'].includes(url.pathname))
       return new Response('Not found', { status: 404 });
     if (url.pathname === '/play') {
-      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
         return env.ASSETS.fetch(new URL('/', url));
-      }
-      // Browser sockets cannot set custom headers. Negotiate the protocol
-      // and accept the optional password only on the encrypted upgrade,
-      // never in the request URL, storage, or selected subprotocol.
-      const [protocol, credential] = (
-        request.headers.get('Sec-WebSocket-Protocol') || ''
-      ).split(/,\s*/);
-      if (protocol === 'cloud-4') {
-        if (
-          env.WORLD_PASSWORD &&
-          credential !== 'pw.' + encodePassword(env.WORLD_PASSWORD)
-        )
-          return new Response('Wrong password', { status: 403 });
-        const headers = new Headers(request.headers);
-        headers.set('Sec-WebSocket-Protocol', 'cloud-4');
-        headers.set('X-Hinterlands-Protocol', '4');
-        request = new Request(request, { headers });
-      } else if (
+      if (
         env.WORLD_PASSWORD &&
         request.headers.get('X-World-Password') !== env.WORLD_PASSWORD
       )
@@ -160,13 +132,6 @@ export class HinterlandsWorld extends DurableObject {
     });
     server.addEventListener('close', () => end(1000, 'Disconnected'));
     server.addEventListener('error', () => end(4003, 'Connection error'));
-    return new Response(null, {
-      status: 101,
-      webSocket: client,
-      headers:
-        request.headers.get('Sec-WebSocket-Protocol') === 'cloud-4'
-          ? { 'Sec-WebSocket-Protocol': 'cloud-4' }
-          : {},
-    });
+    return new Response(null, { status: 101, webSocket: client });
   }
 }

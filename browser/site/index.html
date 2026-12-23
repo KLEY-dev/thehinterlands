@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>The HinterLands · Browser preview</title>
+    <link rel="stylesheet" href="/android/launcher.css" />
+    <script type="module" src="/android/launcher.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="badge"
+          ><svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M17.5 8.4 19.6 5a.55.55 0 0 0-1-.6l-2.1 3.5a12.2 12.2 0 0 0-9 0L5.4 4.4a.55.55 0 0 0-1 .6l2.1 3.4A11.1 11.1 0 0 0 1 17.6h22a11.1 11.1 0 0 0-5.5-9.2M7 14.9a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 1 1 0 2.2m10 0a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 1 1 0 2.2"
+            /></svg
+          >The HinterLands <b>0.449</b></span
+        ><button id="help"><span>?</span> How it works</button>
+      </header>
+      <section>
+        <h1><img src="/android/logo.png" alt="The HinterLands" /></h1>
+        <div class="launch">
+          <a id="native" href="/native/">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 2v20l17-10z" fill="currentColor" /></svg
+            >Launch browser preview
+          </a>
+          <p>Original game code · No emulator</p>
+          <small>Experimental · Offline only · Saves last until reload</small>
+          <details>
+            <summary>Android emulator fallback</summary>
+            <button id="start">Launch emulator ↗</button>
+            <label
+              ><input type="checkbox" id="single-core" /> Single-core
+              compatibility mode</label
+            >
+            <div class="needs">
+              <span>Chrome / Edge recommended</span><span>8 GB RAM</span>
+            </div>
+            <small>~0.9 GB first download · Avoid private tabs</small>
+          </details>
+        </div>
+      </section>
+      <footer>
+        <a href="https://github.com/1vcian/Vetro" target="_blank" rel="noopener"
+          >Android fallback by Vetro ↗</a
+        ><a id="download">Download APK ↓</a>
+      </footer>
+    </main>
+    <dialog>
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>How it works</h2>
+      <p>
+        The browser preview runs code compiled from the original Android game
+        using TeaVM and libGDX. It’s a work in progress. Use a desktop browser
+        with WebGL. Select Single Player → Play Game, create a character and a
+        world, then drag the joystick to move. Reloading the tab clears your
+        world and character. Multiplayer is unavailable.
+      </p>
+      <h2>Android fallback</h2>
+      <p>
+        Start a virtual Android tablet on this computer. Vetro loads Android,
+        checks the APK, installs it and opens
+        <strong>HinterLands Cloud</strong>. Choose <strong>Play</strong> inside
+        Android. Use the mouse to tap and drag.
+      </p>
+      <p>
+        If Android stops unexpectedly, close its tab and relaunch with
+        <strong>Single-core compatibility mode</strong>. This avoids parallel
+        CPU workers but may run slower. It’s on by default in Firefox.
+      </p>
+      <p>
+        Use a normal desktop browser window with WebGL 2 enabled and several GB
+        of free disk space. The first start can take several minutes. Mobile
+        browsers are not supported.
+      </p>
+      <p>
+        The emulator runs locally, not on a streaming server. This session is
+        offline inside Android, so cloud multiplayer is unavailable. Keep
+        browser site data to retain local saves. Avoid importing private backups
+        into an experimental emulator.
+      </p>
+    </dialog>
+  </body>
+</html>

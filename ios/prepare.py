@@ -11,7 +11,8 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "ios/build/portable"
+WEB = sys.argv[1:] == ["--vanilla-web"]
+OUT = ROOT / ("browser/port/build/portable" if WEB else "ios/build/portable")
 APK = ROOT / "mod/input/original.bin"
 GAME = "com/ackmi/the_hinterlands/"
 BRIDGE = "Lport/Platform;"
@@ -68,7 +69,7 @@ def adapt(name, code):
             code,
         )
         assert count == 1
-    if name == GAME + "ingame/GameScreen.smali":
+    if not WEB and name == GAME + "ingame/GameScreen.smali":
         code, count = re.subn(
             r"    check-cast v3, Landroid/content/Context;\s+invoke-static \{v3\}, Lcom/ackmi/the_hinterlands/Vault;->login\(Landroid/content/Context;\)",
             "    invoke-static {}, " + BRIDGE + "->login()",
@@ -111,6 +112,8 @@ def extract(decoded, tmp):
             target = dest / "smali" / name
             target.parent.mkdir(exist_ok=True, parents=True)
             target.write_text(adapt(name, path.read_text()))
+    if WEB:
+        return dest
     # JVM-only linkage for Cloud. The native build uses upstream OkHttp.
     for name in ("WebSocketListener", "WebSocket", "Response"):
         path = Path("okhttp3") / (name + ".smali")
@@ -130,7 +133,8 @@ def main():
         tmp = Path(work)
         decoded = tmp / "original"
         subprocess.run([*apktool, "d", "-r", APK, "-o", decoded], check=True)
-        subprocess.run([sys.executable, ROOT / "mod/patch.py", decoded], check=True)
+        if not WEB:
+            subprocess.run([sys.executable, ROOT / "mod/patch.py", decoded], check=True)
         port = extract(decoded, tmp)
         subprocess.run([*apktool, "b", port, "-o", tmp / "classes.apk"], check=True)
         from enjarify.main import translate, writeToJar, options

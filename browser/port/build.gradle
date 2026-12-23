@@ -1,0 +1,35 @@
+plugins { id 'java' }
+repositories {
+    mavenCentral()
+}
+sourceSets.main.java {
+    srcDirs = ['src', '../../ios/src']
+    include 'Catalog.java', 'Parity.java', 'ApiAdapter.java', 'BrowserApi.java', 'GameReflection.java', 'Lifecycle.java', 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java'
+}
+dependencies {
+    implementation 'org.ow2.asm:asm-commons:9.8'
+    compileOnly files('build/portable/game.jar')
+    implementation 'com.github.xpenatan.gdx-teavm:backend-web:1.7.1'
+    implementation 'com.github.xpenatan.gdx-teavm:gdx-freetype-web:1.7.1'
+    implementation 'com.badlogicgames.gdx:gdx:1.14.2'
+    implementation 'com.badlogicgames.gdx:gdx-freetype:1.14.2'
+    implementation 'com.badlogicgames.gdx:gdx-box2d:1.14.2'
+}
+tasks.register('compileWeb', JavaExec) {
+    dependsOn classes
+    mainClass = 'port.Offline'
+    args 'build/portable/game.jar', 'build/offline.jar'
+    classpath = sourceSets.main.runtimeClasspath
+}
+tasks.register('exportCatalog', JavaExec) {
+    dependsOn classes
+    mainClass = 'port.Catalog'
+    classpath = sourceSets.main.output + files('build/portable/game.jar', 'build/portable/test-api.jar')
+}
+tasks.register('translate', JavaExec) {
+    dependsOn compileWeb, exportCatalog
+    mainClass = 'port.CompileWeb'
+    classpath = sourceSets.main.runtimeClasspath
+    classpath += files('build/offline.jar')
+    maxHeapSize = '5g'
+}

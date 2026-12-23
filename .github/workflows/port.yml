@@ -1,0 +1,72 @@
+name: Compile original game for browsers
+on:
+  push:
+    paths: ['browser/port/src/**', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: false
+          cache-write-only: false
+          cache-cleanup: never
+      - name: Prepare translation tools
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://registry.npmjs.org/apktool-jar/-/apktool-jar-2.4.1.tgz -o tool.tgz
+          echo '65accb583cf50fea0f6990dd92ba6d4d9129945c7c1805a30d3594b75e071dd7  tool.tgz' | shasum -a 256 -c -
+          tar xzf tool.tgz package/bin/apktool_2.4.1.jar
+          echo "APKTOOL=$PWD/package/bin/apktool_2.4.1.jar" >> "$GITHUB_ENV"
+          ref=6364dfb30f7862873b84ec5fad1d1286c526ba0b
+          curl -fsSL "https://codeload.github.com/Storyyeller/enjarify/zip/$ref" -o enjarify.zip
+          unzip -q enjarify.zip
+          echo "PYTHONPATH=$PWD/enjarify-$ref" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v5
+        id: portable
+        with:
+          path: browser/port/build/portable
+          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
+      - if: steps.portable.outputs.cache-hit != 'true'
+        run: python3 ios/prepare.py --vanilla-web
+      - if: steps.portable.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: browser/port/build/portable
+          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
+      - name: Translate game bytecode
+        shell: bash
+        run: |
+          gradle -p browser/port translate 2>&1 | tee compile.log || {
+            python3 browser/port/diagnostics.py
+            exit 1
+          }
+          find browser/port/build/dist -name '*.js' | head
+      - run: npm install --prefix browser --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
+      - name: Record unadapted APK physics vectors
+        run: |
+          java -cp browser/port/build/classes/java/main:browser/port/build/portable/game.jar:browser/port/build/portable/test-api.jar port.Parity | grep "^HinterLands: physics" > browser/port/build/reference.txt
+      - run: node browser/port/check.mjs
+      - run: python3 browser/port/runtime.py pack
+      - uses: actions/upload-artifact@v6
+        if: success()
+        with:
+          name: browser-port
+          path: |
+            browser/port/runtime.zip
+            menu.png
+            world.png

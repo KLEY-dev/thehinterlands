@@ -1,0 +1,26 @@
+# Browser target for the extracted game
+
+`runtime.zip` contains the compiled TeaVM program and browser libraries. `python3 browser/port/runtime.py install` assembles the playable files in `browser/site/native/` using the original asset bytes in `mod/input/original.bin`. Serve the site over HTTP, not `file://`. The output directory is generated and ignored. Standard Wrangler commands do the install automatically.
+
+## Rebuild
+
+From the repository root with Java 21, Gradle 8.14.3, Python 3.11 and the APKTool and Enjarify versions in `.github/workflows/port.yml`:
+
+```sh
+python3 ios/prepare.py --vanilla-web
+gradle -p browser/port translate
+npm install --prefix browser --no-save --ignore-scripts playwright-core@1.57.0
+java -cp browser/port/build/classes/java/main:browser/port/build/portable/game.jar:browser/port/build/portable/test-api.jar port.Parity | grep '^HinterLands: physics' > browser/port/build/reference.txt
+node browser/port/check.mjs
+python3 browser/port/runtime.py pack
+python3 browser/port/runtime.py install
+```
+
+The check needs desktop Chrome. It compares 12 livestock damage cases (three species, two directions, grounded or airborne) against the original JVM classes using the raw float bits for dimensions and velocities. It then launches the actual game and waits for its `LoadingScreen` to construct `AllMenus`. It clicks through single player, creates a character and a world, then drags the original on-screen joystick and requires a change in the character’s world X coordinate. This does not test every mechanic. CI publishes a runtime archive and screenshots for inspection; it never deploys or updates the checked-in bundle.
+
+## Port boundaries
+
+- `ios/prepare.py` validates the pinned APK, extracts the portable Java game directly without the Cloud patches, not the iOS application. `Offline` and `ApiAdapter` adapt a separate jar. The Android, iOS and server builds do not use it.
+- `WebLauncher` binds the existing platform interface to libGDX WebGL. The APK's incremental startup path avoids sleeping on the browser's animation frame. Java file streams use the TeaVM virtual filesystem. Browser preferences are separate from game files.
+- `Catalog` decodes `tiles.bin` and `items.bin` at build time with the original Kryo and libGDX, requires a lossless field round trip through JSON, then supplies those records to the original `ExternalAssetManager`. The rest of the loading code stays in the game. The web build does not use the server's reduced inventory catalog.
+- Raw sockets, native sign-in, runtime JVM bytecode generation and the developer-only Box2D test screen are unavailable. Do not enable multiplayer until there is a browser transport and a supported identity implementation. No substitute credentials or simulated connections are provided.
