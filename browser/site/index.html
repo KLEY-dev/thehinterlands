@@ -29,7 +29,7 @@
             >Launch browser preview
           </a>
           <p>Original game code · No emulator</p>
-          <small>Experimental · Offline only · Saves last until reload</small>
+          <small>Offline · Saves on this device · Ctrl+S to save</small>
           <details>
             <summary>Android emulator fallback</summary>
             <button id="start">Launch emulator ↗</button>
@@ -57,8 +57,14 @@
         The browser preview runs code compiled from the original Android game
         using TeaVM and libGDX. It’s a work in progress. Use a desktop browser
         with WebGL. Select Single Player → Play Game, create a character and a
-        world, then drag the joystick to move. Reloading the tab clears your
-        world and character. Multiplayer is unavailable.
+        world, then drag the joystick to move. Multiplayer is unavailable.
+      </p>
+      <p>
+        Your worlds and characters save in this browser. During play, the game
+        autosaves about every 30 seconds. Before closing the tab, press
+        <strong>Ctrl+S</strong> (⌘S on Mac) and wait for confirmation.
+        Use the same browser profile to continue. Private windows and clearing
+        site data can erase saves.
       </p>
       <h2>Android fallback</h2>
       <p>

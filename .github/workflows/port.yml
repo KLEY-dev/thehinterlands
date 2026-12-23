@@ -3,7 +3,7 @@ on:
   push:
     paths: ['browser/port/src/**', 'browser/port/saves.js', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
 permissions:
-  contents: write
+  contents: read
 jobs:
   web:
     runs-on: ubuntu-24.04
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          persist-credentials: true
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -70,12 +70,3 @@ jobs:
             browser/port/runtime.zip
             menu.png
             world.png
-      - name: Collect browser save test runtime
-        if: github.ref == 'refs/heads/arena/f5da637d-thehinterlands' && always() && hashFiles('browser/port/build/dist/webapp/game.js') != ''
-        run: |
-          python3 browser/port/runtime.py pack
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add browser/port/runtime.zip
-          git commit -m 'Build TeaVM runtime with local save support'
-          git push origin arena/f5da637d-thehinterlands
