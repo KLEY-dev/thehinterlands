@@ -71,8 +71,9 @@ jobs:
             menu.png
             world.png
       - name: Collect tested browser runtime
-        if: github.ref == 'refs/heads/arena/f5da637d-thehinterlands'
+        if: always() && hashFiles('browser/port/build/dist/webapp/game.js') != '' && github.ref == 'refs/heads/arena/f5da637d-thehinterlands'
         run: |
+          python3 browser/port/runtime.py pack
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add browser/port/runtime.zip

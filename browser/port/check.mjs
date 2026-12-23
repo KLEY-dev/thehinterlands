@@ -91,6 +91,7 @@ try {
       null,
       { timeout: 45000 },
     );
+    await page.waitForFunction(() => window.hudState?.zoom > 0);
     await page.waitForTimeout(5500);
     const before = await page.evaluate(() => window.playerPosition);
     await page.mouse.move(90, 505);
@@ -135,13 +136,22 @@ try {
     await hud(() => window.hudState.inventory);
     await page.keyboard.press('e');
     await hud(() => !window.hudState.inventory);
-    for (const [key, panel] of [['c', 'crafting'], ['Tab', 'map']]) {
+    for (const [key, panel] of [
+      ['c', 'crafting'],
+      ['Tab', 'map'],
+    ]) {
       await page.keyboard.down(key);
       await hud((name) => window.hudState[name], panel);
       await page.keyboard.down(key); // repeat must not toggle the panel closed
       await page.keyboard.up(key);
-      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-      if (!(await page.evaluate(name => window.hudState[name], panel))) throw Error(panel + ' closed on repeat');
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          ),
+      );
+      if (!(await page.evaluate((name) => window.hudState[name], panel)))
+        throw Error(panel + ' closed on repeat');
       await page.keyboard.press(key);
       await hud((name) => !window.hudState[name], panel);
       log('Toggled ' + panel + ' with ' + key);
@@ -169,7 +179,9 @@ try {
     await hud(() => !window.hudState.light);
     await page.mouse.click(530, 280, { button: 'right' });
     await hud(() => window.hudState.heavy !== -1);
-    log('APK inventory, shield, wheel, all three pickers and sword attacks passed');
+    log(
+      'APK inventory, shield, wheel, all three pickers and sword attacks passed',
+    );
     if ([...messages].some((m) => m.includes('KryoException')))
       throw Error('Serialization failed');
   } finally {
