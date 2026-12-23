@@ -72,8 +72,8 @@ try {
     await page.waitForTimeout(2200);
     await page.screenshot({ path: 'menu.png' });
     const tap = async (x, y) => {
-      await page.mouse.click(x, y, { delay: 200 });
-      await page.waitForTimeout(900);
+      await page.mouse.click(x, y, { delay: 350 });
+      await page.waitForTimeout(1400);
     };
     // Touch the real APK controls, never set game state through the test hook.
     await tap(480, 362); // Single Player
@@ -184,6 +184,18 @@ try {
     );
     if ([...messages].some((m) => m.includes('KryoException')))
       throw Error('Serialization failed');
+  } catch (error) {
+    log(String(error.stack || error));
+    log(
+      await page.evaluate(() =>
+        JSON.stringify({
+          position: window.playerPosition,
+          hud: window.hudState,
+          active: document.activeElement.tagName,
+        }),
+      ),
+    );
+    throw error;
   } finally {
     await page.screenshot({ path: 'world.png' });
   }
