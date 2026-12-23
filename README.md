@@ -57,9 +57,9 @@ This restarts the **Cloud world**, not the Cloudflare infrastructure. It saves c
 
 A **wipe is permanent**, unlike a restart. It disconnects everyone on HinterLands Cloud, restores its original map (not a new random seed) and resets terrain, buildings, chests and contents, plants, claims, teams, beds, positions, in-game time, and **all characters’ server inventories, equipment and gold**. Players rejoin with starter items. It does not erase account keys, local single-player saves, the archived save or Worker settings. There is no undo in the admin panel.
 
-Wipes are disabled by default. In Cloudflare → Workers & Pages → `thehinterlands` → Settings → Variables and Secrets, add a **Secret** named `WIPE_TOKEN`. Generate a new random 48-character alphanumeric value. It must differ from both `RESTART_TOKEN` and `WORLD_PASSWORD`. Never share it or put it in a URL. Remove `WIPE_TOKEN` to disable wiping without disabling restarts.
+Wipes are disabled by default. In Cloudflare → Workers & Pages → `thehinterlands` → Settings → Variables and Secrets, add a **Secret** named `WIPE_TOKEN`. Generate a new random 48-character alphanumeric value. It must differ from both `RESTART_TOKEN` and `WORLD_PASSWORD`. Never share it or put it in a URL. Remove `WIPE_TOKEN` to disable wiping without disabling restarts. Build variables do not provide runtime secrets. If the token field is missing, check the **Wipe disabled** message on `/admin` for the running Worker’s configuration. A 404 on `/admin` can mean neither control is configured.
 
-Open [World controls](https://thehinterlands.enclave-empire.workers.dev/admin), expand **Wipe world · permanent**, enter the wipe token, type exactly `WIPE cloud` as shown, then click **Wipe world** and confirm. Opening the page, deploying code and configuring the secret do not trigger a wipe. If a request is interrupted, verify the state before retrying.
+Open [World controls](https://thehinterlands.enclave-empire.workers.dev/admin), under **Wipe world · permanent** enter the wipe token, type exactly `WIPE cloud` as shown, then click **Wipe world** and confirm. Opening the page, deploying code and configuring the secret do not trigger a wipe. If a request is interrupted, verify the state before retrying.
 
 ## Join and test
 

@@ -7,15 +7,21 @@ export function admin(request, env, url, cloudWorld) {
     /^[\x21-\x7e]{32,256}$/.test(token) &&
     token !== env.WORLD_PASSWORD;
   const restart = enabled(env.RESTART_TOKEN);
-  const wipe = enabled(env.WIPE_TOKEN) && env.WIPE_TOKEN !== env.RESTART_TOKEN;
+  const wipeIssue = !env.WIPE_TOKEN
+    ? 'The running Worker has no WIPE_TOKEN.'
+    : !enabled(env.WIPE_TOKEN)
+      ? 'WIPE_TOKEN must be 32–256 printable ASCII characters without spaces and different from the world password.'
+      : env.WIPE_TOKEN === env.RESTART_TOKEN
+        ? 'WIPE_TOKEN matches RESTART_TOKEN. Generate a different value for WIPE_TOKEN.'
+        : '';
   if (
     url.pathname === '/admin' &&
     request.method === 'GET' &&
-    (restart || wipe)
+    (restart || env.WIPE_TOKEN)
   )
-    return page(restart, wipe);
+    return page(restart, wipeIssue);
   const wiping = url.pathname === '/admin/wipe';
-  if (!(wiping ? wipe : restart))
+  if (wiping ? wipeIssue : !restart)
     return new Response('Control disabled', { status: 404 });
   if (
     (!wiping && url.pathname !== '/admin/restart') ||
@@ -47,7 +53,7 @@ export function admin(request, env, url, cloudWorld) {
   });
 }
 
-function page(restart, wipe) {
+function page(restart, wipeIssue) {
   const nonce = crypto.randomUUID();
   return new Response(
     `<!doctype html>
@@ -72,15 +78,16 @@ ${
 <button>Restart world</button></form>`
     : ''
 }
-<details><summary>Wipe world · permanent</summary>
+<details open><summary>Wipe world · permanent</summary>
 ${
-  wipe
+  !wipeIssue
     ? `<form id="wipe" method="post" autocomplete="off">
 <p>This disconnects all players and restores the original map. It permanently deletes every build, chest, claim, team, saved position, inventory and gold balance in the world. There is no undo.</p>
 <label>Wipe token<input type="password" required minlength="32" maxlength="256" autocomplete="off"></label>
 <label>Type <code id="phrase">WIPE cloud</code> to confirm<input id="typed" type="text" required autocomplete="off" spellcheck="false"></label>
 <button>Wipe world</button></form>`
-    : `<p>Disabled. Configure a separate WIPE_TOKEN secret in Cloudflare to enable wipes.</p>`
+    : `<p><strong>Wipe disabled.</strong> ${wipeIssue}</p>
+<p>In Cloudflare, set <code>WIPE_TOKEN</code> as a <strong>Production runtime secret</strong> on thehinterlands, not a build variable. Use a new random 48-character alphanumeric value. Deploy the change and refresh this page.</p>`
 }
 </details><output role="status"></output></main>
 <script nonce="${nonce}">
