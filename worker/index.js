@@ -11,11 +11,15 @@ function browserUpgrade(request) {
   );
 }
 
+function cloudWorld(env) {
+  return env.WORLDS.get(env.WORLDS.idFromName('classic-0449'));
+}
+
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
     if (['/admin', '/admin/restart', '/admin/wipe'].includes(url.pathname))
-      return admin(request, env, url);
+      return admin(request, env, url, cloudWorld);
     if (request.method !== 'GET')
       return new Response('GET only', { status: 405 });
     // Browser runtime and Android fallback are static assets. WSS upgrades
@@ -52,11 +56,9 @@ export default {
       )
         return new Response('Wrong password', { status: 403 });
     }
-    // Never overlay the new ocean on the old world's buildings. Limit the
-    // selector to exactly two private storage namespaces.
-    const name =
-      url.searchParams.get('world') === 'legacy' ? 'main' : 'classic-0449';
-    return env.WORLDS.get(env.WORLDS.idFromName(name)).fetch(request);
+    // Older clients may still send ?world=legacy. Never open the retired
+    // save or apply its terrain generator to the live world.
+    return cloudWorld(env).fetch(request);
   },
 };
 
@@ -67,7 +69,7 @@ export class HinterlandsWorld extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
   }
-  reset(legacy, wipe) {
+  reset(wipe) {
     const old = this.world;
     const players = old.online;
     // Atomically replace just this world's data. If recreation fails, SQLite
@@ -93,7 +95,7 @@ export class HinterlandsWorld extends DurableObject {
         for (const p of players) old.save(p);
         old.saveClock();
       }
-      return new World(this.sql, legacy);
+      return new World(this.sql);
     });
     clearInterval(this.timer);
     this.timer = null;
@@ -105,7 +107,7 @@ export class HinterlandsWorld extends DurableObject {
       );
     return Response.json(
       {
-        world: legacy ? 'legacy' : 'classic',
+        world: 'classic',
         disconnected: players.length,
         ...(wipe ? { wiped: true } : {}),
       },
@@ -114,11 +116,10 @@ export class HinterlandsWorld extends DurableObject {
   }
   fetch(request) {
     const url = new URL(request.url);
-    const legacy = url.searchParams.get('world') === 'legacy';
     if (url.pathname === '/admin/restart' || url.pathname === '/admin/wipe') {
       if (request.method !== 'POST') return new Response(null, { status: 405 });
-      this.world ??= new World(this.sql, legacy);
-      return this.reset(legacy, url.pathname === '/admin/wipe');
+      this.world ??= new World(this.sql);
+      return this.reset(url.pathname === '/admin/wipe');
     }
     if (url.pathname !== '/play')
       return Response.json(
@@ -127,15 +128,15 @@ export class HinterlandsWorld extends DurableObject {
           protocol: 'cloud-4',
           inventory: 'world-account-character',
           deathDrops: true,
-          world: legacy ? 'legacy' : 'classic',
+          world: 'classic',
           online: this.world?.online.length ?? 0,
           capacity: CAPACITY,
-          endpoint: `wss://${url.host}/play${legacy ? '?world=legacy' : ''}`,
+          endpoint: `wss://${url.host}/play`,
           passwordRequired: !!this.env.WORLD_PASSWORD,
         },
         { headers: { 'Cache-Control': 'no-store' } },
       );
-    this.world ??= new World(this.sql, legacy);
+    this.world ??= new World(this.sql);
     const browser = browserUpgrade(request);
     if (!browser && request.headers.get('X-Hinterlands-Protocol') !== '4')
       return new Response('Update Hinterlands.apk for world inventories', {

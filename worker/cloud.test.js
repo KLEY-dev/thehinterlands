@@ -500,17 +500,20 @@ test('chest moves compress slots, merge stacks and reject invalid requests', asy
   ]);
 });
 
-test('classic and cloud-old use different saves even for the same installation', async (t) => {
+test('old join links and health checks reach the single Cloud world', async (t) => {
   const mf = runtime();
   t.after(() => mf.dispose());
-  const key = pair(),
-    old = await login(mf, key, 'Miner', endpoint + '?world=legacy');
-  assert.deepEqual(await old.wait('PlayerPosInitial'), legacySpawn);
-  old.send('QuadOwnClaim', { x_pos: 6, y_pos: 13 });
-  await old.wait('OwnedQuadNetwork');
-  const fresh = await login(mf, key, 'Miner');
-  assert.deepEqual(await fresh.wait('PlayerPosInitial'), spawn);
-  assert.ok(!fresh.messages.some(([k]) => k === 'OwnedQuadNetwork'));
+  const old = await login(mf, pair(), 'Miner', endpoint + '?world=legacy');
+  assert.deepEqual(await old.wait('PlayerPosInitial'), spawn);
+  const fresh = await login(mf, pair(), 'Builder');
+  assert.equal((await fresh.wait('PlayerInitial')).name, 'Miner');
+  for (const query of ['', '?world=legacy']) {
+    const health = await (
+      await mf.dispatchFetch('https://example.test/health' + query)
+    ).json();
+    assert.equal(health.online, 2);
+    assert.equal(health.endpoint, 'wss://example.test/play');
+  }
   old.socket.close();
   fresh.socket.close();
 });
@@ -1161,7 +1164,7 @@ test('a cross-claim chest rechecks all four tiles after editor access changes', 
 const item = (offset) => -32768 + offset;
 const count = (bag, id) =>
   bag.nums.reduce((n, v, i) => n + (v === item(id) ? bag.counts[i] : 0), 0);
-test('workerd: private bags, no offline gear, no client grants or cross-world imports', async (t) => {
+test('workerd: private bags, no offline gear, no client grants and shared inventory across old links', async (t) => {
   const mf = runtime();
   t.after(() => mf.dispose());
   assert.equal(
@@ -1221,8 +1224,6 @@ test('workerd: private bags, no offline gear, no client grants or cross-world im
   }
   alice.send('BagAction', { op: 'delete', a: item(22), b: 3 });
   assert.equal(count(await alice.wait('Bag'), 22), 1);
-  const other = await login(mf, key, 'Alice', endpoint + '?world=legacy');
-  assert.deepEqual(await other.wait('Bag'), original);
   alice.socket.close();
   await friend.wait('PlayerDisconnect');
   assert.ok(
@@ -1245,6 +1246,8 @@ test('workerd: private bags, no offline gear, no client grants or cross-world im
     session.socket.close();
     await friend.wait('PlayerDisconnect');
   }
+  const other = await login(mf, key, 'Alice', endpoint + '?world=legacy');
+  assert.equal(count(await other.wait('Bag'), 22), 1);
   friend.socket.close();
   other.socket.close();
 });
@@ -1844,7 +1847,7 @@ test('workerd: restart is disabled by default and cannot reuse the join password
 });
 
 test(
-  'workerd: confirmed host restart saves positions, closes pending logins and isolates worlds',
+  'workerd: confirmed host restart saves positions, closes pending logins and old links',
   { timeout: 15000 },
   async (t) => {
     const token = 'test-only-restart-token-'.repeat(2);
@@ -1878,7 +1881,7 @@ test(
     );
     assert.equal((await restart('private')).status, 403);
     assert.equal((await restart('x'.repeat(token.length))).status, 403);
-    assert.equal((await restart(token, 'legacy')).status, 400);
+    assert.equal((await restart(token, 'legacy', 'legacy')).status, 400);
     assert.equal((await restart(token, 'other', 'other')).status, 400);
     const close = ({ socket }) =>
       new Promise((resolve) =>
@@ -1886,21 +1889,18 @@ test(
           once: true,
         }),
       );
-    const closed = Promise.all([close(classic), close(pending)]);
+    const closed = Promise.all([close(classic), close(pending), close(legacy)]);
     const result = await restart(token);
     assert.equal(result.status, 200);
     assert.deepEqual(await result.json(), {
       world: 'classic',
-      disconnected: 1,
+      disconnected: 2,
     });
-    assert.deepEqual(await closed, [4010, 4010]);
+    assert.deepEqual(await closed, [4010, 4010, 4010]);
     const after = await login(mf, key, 'Host');
     assert.deepEqual(await after.wait('PlayerPosInitial'), feet);
     assert.equal((await after.wait('OwnedQuadNetwork')).owner_name, 'Host');
-    legacy.send('NetText2', { text: '/online' });
-    await legacy.wait('NetText2', (m) => m.text.includes('Other'));
     after.socket.close();
-    legacy.socket.close();
   },
 );
 
@@ -2128,7 +2128,7 @@ test('workerd: wipes require their own secret, not the join or restart token', a
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + secret,
-          'X-Confirm-Wipe': 'WIPE classic',
+          'X-Confirm-Wipe': 'WIPE cloud',
         },
       },
     );
@@ -2147,12 +2147,14 @@ test(
     const url = 'https://example.test/admin';
     const page = await (await mf.dispatchFetch(url)).text();
     assert.ok(
-      page.includes('Wipe selected world') &&
+      page.includes('Wipe world') &&
+        !page.includes('<select') &&
+        !page.includes('legacy') &&
         !page.includes(wipe) &&
         !page.includes(restart),
     );
     new Function(page.match(/<script[^>]*>([^]*?)<\/script>/)[1]);
-    const reset = (secret, world = 'classic', confirmation = 'WIPE classic') =>
+    const reset = (secret, world = 'classic', confirmation = 'WIPE cloud') =>
       mf.dispatchFetch(url + '/wipe?world=' + world, {
         method: 'POST',
         headers: {
@@ -2162,14 +2164,10 @@ test(
       });
     const key = pair(),
       classic = await login(mf, key, 'Miner'),
-      pending = await open(mf),
-      legacy = await login(mf, key, 'Miner', endpoint + '?world=legacy');
+      pending = await open(mf);
     const initial = await classic.wait('Bag');
-    await legacy.wait('Bag');
-    for (const client of [classic, legacy]) {
-      client.send('BagAction', { op: 'delete', a: item(22), b: 3 });
-      assert.equal(count(await client.wait('Bag'), 22), 1);
-    }
+    classic.send('BagAction', { op: 'delete', a: item(22), b: 3 });
+    assert.equal(count(await classic.wait('Bag'), 22), 1);
     classic.send('PlayerUpdateUDP', { x: 270 * TILE + 16, y: 578 * TILE });
     classic.send('QuadOwnClaim', { x_pos: 6, y_pos: 13 });
     await classic.wait('OwnedQuadNetwork');
@@ -2180,9 +2178,10 @@ test(
     assert.equal((await reset(restart)).status, 403);
     assert.equal((await reset('private')).status, 403);
     for (const [world, confirmation] of [
-      ['legacy', 'WIPE classic'],
+      ['legacy', 'WIPE cloud'],
+      ['legacy', 'WIPE legacy'],
       ['other', 'WIPE other'],
-      ['classic&world=legacy', 'WIPE classic'],
+      ['classic&world=legacy', 'WIPE cloud'],
       ['classic', 'classic'],
       ['classic', ''],
     ]) {
@@ -2210,9 +2209,6 @@ test(
     assert.deepEqual(await fresh.wait('PlayerPosInitial'), spawn);
     assert.deepEqual(await fresh.wait('Bag'), initial);
     assert.ok(!fresh.messages.some(([kind]) => kind === 'OwnedQuadNetwork'));
-    legacy.send('BagAction', { op: 'delete', a: item(22), b: -1 });
-    assert.equal(count(await legacy.wait('Bag'), 22), 1);
     fresh.socket.close();
-    legacy.socket.close();
   },
 );
