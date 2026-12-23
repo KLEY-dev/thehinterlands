@@ -2114,14 +2114,24 @@ test('workerd: same-origin browser and APK share a signed world, including locke
 
 test('workerd: wipes require their own secret, not the join or restart token', async (t) => {
   const secret = 'test-secret-'.repeat(4);
-  for (const bindings of [
-    { RESTART_TOKEN: secret },
-    { WIPE_TOKEN: 'short' },
-    { WIPE_TOKEN: secret, RESTART_TOKEN: secret },
-    { WIPE_TOKEN: secret, WORLD_PASSWORD: secret },
+  for (const [bindings, reason] of [
+    [{ RESTART_TOKEN: secret }, 'no WIPE_TOKEN'],
+    [{ WIPE_TOKEN: 'short' }, '32–256 printable ASCII'],
+    [{ WIPE_TOKEN: secret, RESTART_TOKEN: secret }, 'matches RESTART_TOKEN'],
+    [
+      { WIPE_TOKEN: secret, WORLD_PASSWORD: secret },
+      'different from the world password',
+    ],
   ]) {
     const mf = runtime(false, bindings);
     t.after(() => mf.dispose());
+    const page = await (
+      await mf.dispatchFetch('https://example.test/admin')
+    ).text();
+    assert.ok(
+      page.includes(reason) && page.includes('Production runtime secret'),
+    );
+    assert.ok(!page.includes(secret) && !page.includes('<form id="wipe"'));
     const res = await mf.dispatchFetch(
       'https://example.test/admin/wipe?world=classic',
       {
@@ -2147,7 +2157,9 @@ test(
     const url = 'https://example.test/admin';
     const page = await (await mf.dispatchFetch(url)).text();
     assert.ok(
-      page.includes('Wipe world') &&
+      page.includes('<details open>') &&
+        page.includes('<form id="wipe"') &&
+        page.includes('Wipe token<input') &&
         !page.includes('<select') &&
         !page.includes('legacy') &&
         !page.includes(wipe) &&
