@@ -2111,3 +2111,108 @@ test('workerd: same-origin browser and APK share a signed world, including locke
   pc.socket.close();
   apk.socket.close();
 });
+
+test('workerd: wipes require their own secret, not the join or restart token', async (t) => {
+  const secret = 'test-secret-'.repeat(4);
+  for (const bindings of [
+    { RESTART_TOKEN: secret },
+    { WIPE_TOKEN: 'short' },
+    { WIPE_TOKEN: secret, RESTART_TOKEN: secret },
+    { WIPE_TOKEN: secret, WORLD_PASSWORD: secret },
+  ]) {
+    const mf = runtime(false, bindings);
+    t.after(() => mf.dispose());
+    const res = await mf.dispatchFetch(
+      'https://example.test/admin/wipe?world=classic',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + secret,
+          'X-Confirm-Wipe': 'WIPE classic',
+        },
+      },
+    );
+    assert.equal(res.status, 404);
+  }
+});
+
+test(
+  'workerd: host wipe resets only the confirmed world, even with active and pending clients',
+  { timeout: 15000 },
+  async (t) => {
+    const wipe = 'wipe-test-only-'.repeat(3),
+      restart = 'restart-test-only-'.repeat(3);
+    const mf = runtime(false, { WIPE_TOKEN: wipe, RESTART_TOKEN: restart });
+    t.after(() => mf.dispose());
+    const url = 'https://example.test/admin';
+    const page = await (await mf.dispatchFetch(url)).text();
+    assert.ok(
+      page.includes('Wipe selected world') &&
+        !page.includes(wipe) &&
+        !page.includes(restart),
+    );
+    new Function(page.match(/<script[^>]*>([^]*?)<\/script>/)[1]);
+    const reset = (secret, world = 'classic', confirmation = 'WIPE classic') =>
+      mf.dispatchFetch(url + '/wipe?world=' + world, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + secret,
+          'X-Confirm-Wipe': confirmation,
+        },
+      });
+    const key = pair(),
+      classic = await login(mf, key, 'Miner'),
+      pending = await open(mf),
+      legacy = await login(mf, key, 'Miner', endpoint + '?world=legacy');
+    const initial = await classic.wait('Bag');
+    await legacy.wait('Bag');
+    for (const client of [classic, legacy]) {
+      client.send('BagAction', { op: 'delete', a: item(22), b: 3 });
+      assert.equal(count(await client.wait('Bag'), 22), 1);
+    }
+    classic.send('PlayerUpdateUDP', { x: 270 * TILE + 16, y: 578 * TILE });
+    classic.send('QuadOwnClaim', { x_pos: 6, y_pos: 13 });
+    await classic.wait('OwnedQuadNetwork');
+    assert.equal(
+      (await mf.dispatchFetch(url + '/wipe?world=classic')).status,
+      405,
+    );
+    assert.equal((await reset(restart)).status, 403);
+    assert.equal((await reset('private')).status, 403);
+    for (const [world, confirmation] of [
+      ['legacy', 'WIPE classic'],
+      ['other', 'WIPE other'],
+      ['classic&world=legacy', 'WIPE classic'],
+      ['classic', 'classic'],
+      ['classic', ''],
+    ]) {
+      assert.equal((await reset(wipe, world, confirmation)).status, 400);
+    }
+    const closed = Promise.all(
+      [classic, pending].map(
+        ({ socket }) =>
+          new Promise((resolve) =>
+            socket.addEventListener('close', (e) => resolve(e.code), {
+              once: true,
+            }),
+          ),
+      ),
+    );
+    const result = await reset(wipe);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), {
+      world: 'classic',
+      disconnected: 1,
+      wiped: true,
+    });
+    assert.deepEqual(await closed, [4011, 4011]);
+    const fresh = await login(mf, key, 'Miner');
+    assert.deepEqual(await fresh.wait('PlayerPosInitial'), spawn);
+    assert.deepEqual(await fresh.wait('Bag'), initial);
+    assert.ok(!fresh.messages.some(([kind]) => kind === 'OwnedQuadNetwork'));
+    legacy.send('BagAction', { op: 'delete', a: item(22), b: -1 });
+    assert.equal(count(await legacy.wait('Bag'), 22), 1);
+    fresh.socket.close();
+    legacy.socket.close();
+  },
+);

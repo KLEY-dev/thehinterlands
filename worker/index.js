@@ -14,7 +14,7 @@ function browserUpgrade(request) {
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === '/admin' || url.pathname === '/admin/restart')
+    if (['/admin', '/admin/restart', '/admin/wipe'].includes(url.pathname))
       return admin(request, env, url);
     if (request.method !== 'GET')
       return new Response('GET only', { status: 405 });
@@ -67,30 +67,60 @@ export class HinterlandsWorld extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
   }
-  restart(legacy) {
+  reset(legacy, wipe) {
     const old = this.world;
     const players = old.online;
-    // No await between checkpoint and swap. If saving or loading fails,
-    // leave the existing sessions running rather than kicking players.
+    // Atomically replace just this world's data. If recreation fails, SQLite
+    // rolls back and the old world, timer and sockets remain in service.
     const fresh = this.ctx.storage.transactionSync(() => {
-      for (const p of players) old.save(p);
-      old.saveClock();
+      if (wipe) {
+        // World recreates the schema and loads the original map snapshot.
+        // Drop fixtures as well as its rows to reset its ID sequence.
+        for (const table of [
+          'beds',
+          'fixtures',
+          'claims',
+          'bags',
+          'players',
+          'tiles',
+          'vegetation',
+          'grass',
+          'clock',
+        ]) {
+          this.sql.exec(`DROP TABLE ${table}`);
+        }
+      } else {
+        for (const p of players) old.save(p);
+        old.saveClock();
+      }
       return new World(this.sql, legacy);
     });
     clearInterval(this.timer);
     this.timer = null;
     this.world = fresh;
     for (const session of old.sessions)
-      session.end(4010, 'World restarted. Rejoin.');
+      session.end(
+        wipe ? 4011 : 4010,
+        wipe ? 'World wiped. Rejoin.' : 'World restarted. Rejoin.',
+      );
     return Response.json(
-      { world: legacy ? 'legacy' : 'classic', disconnected: players.length },
+      {
+        world: legacy ? 'legacy' : 'classic',
+        disconnected: players.length,
+        ...(wipe ? { wiped: true } : {}),
+      },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   }
   fetch(request) {
     const url = new URL(request.url);
     const legacy = url.searchParams.get('world') === 'legacy';
-    if (url.pathname !== '/play' && url.pathname !== '/admin/restart')
+    if (url.pathname === '/admin/restart' || url.pathname === '/admin/wipe') {
+      if (request.method !== 'POST') return new Response(null, { status: 405 });
+      this.world ??= new World(this.sql, legacy);
+      return this.reset(legacy, url.pathname === '/admin/wipe');
+    }
+    if (url.pathname !== '/play')
       return Response.json(
         {
           game: 'The HinterLands',
@@ -106,8 +136,6 @@ export class HinterlandsWorld extends DurableObject {
         { headers: { 'Cache-Control': 'no-store' } },
       );
     this.world ??= new World(this.sql, legacy);
-    if (url.pathname === '/admin/restart' && request.method === 'POST')
-      return this.restart(legacy);
     const browser = browserUpgrade(request);
     if (!browser && request.headers.get('X-Hinterlands-Protocol') !== '4')
       return new Response('Update Hinterlands.apk for world inventories', {
@@ -126,7 +154,7 @@ export class HinterlandsWorld extends DurableObject {
     const end = (code, reason) => {
       if (!world.sessions.has(session)) return;
       clearTimeout(timeout);
-      // Restart already checkpointed the old world. Late socket events must
+      // The old world was already checkpointed or erased. Late socket events must
       // not save stale coordinates or stop the replacement simulation.
       if (world === this.world) world.leave(session);
       else world.sessions.delete(session);

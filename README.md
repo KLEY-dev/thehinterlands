@@ -53,6 +53,14 @@ Once this Worker and secret are deployed, open `https://thehinterlands.enclave-e
 
 This restarts one **game world**, not the Cloudflare infrastructure. It saves current player positions and game time, reloads from the same SQLite database, and disconnects that world's clients, including pending logins. Rejoin normally. Builds, claims, inventories and chests persist. **Pick up loose items (including death drops) first**: drops, mobs, projectiles and pending requests are temporary. The other world stays online. No APK change is needed.
 
+## Wipe a hosted world (optional, host only)
+
+A **wipe is permanent**, unlike a restart. It disconnects the selected world, restores its original map (not a new random seed) and resets terrain, buildings, chests and contents, plants, claims, teams, beds, positions, in-game time, and **all characters’ server inventories, equipment and gold**. Players rejoin with starter items. It does not erase account keys, local single-player saves, the other Cloud world or Worker settings. There is no undo in the admin panel.
+
+Wipes are disabled by default. In Cloudflare → Workers & Pages → `thehinterlands` → Settings → Variables and Secrets, add a **Secret** named `WIPE_TOKEN`. Generate a new random 48-character alphanumeric value. It must differ from both `RESTART_TOKEN` and `WORLD_PASSWORD`. Never share it or put it in a URL. Remove `WIPE_TOKEN` to disable wiping without disabling restarts.
+
+Open [World controls](https://thehinterlands.enclave-empire.workers.dev/admin), choose **Classic** or **Legacy**, expand **Wipe world · permanent**, enter the wipe token, type exactly `WIPE classic` or `WIPE legacy` as shown, then click **Wipe selected world** and confirm. Changing the selection clears both forms. Opening the page, deploying code and configuring the secret do not trigger a wipe. If a request is interrupted, verify the state before retrying.
+
 ## Join and test
 
 Open **Multiplayer → Server Lists**, select **HinterLands Cloud** and tap **Connect**. The local bookmark does not require the original master server. Refresh checks `/health` over HTTPS for player count, capacity, password prompt and request time. The displayed ping is the second HTTPS request to the same world, allowing connection reuse after DNS and TLS setup (first measurement if the second fails). This is not an in-game WebSocket RTT or a guarantee of low network latency. Until the check succeeds the row has placeholder values (0/12, 0 ms, unlocked); the Worker still enforces its password. Turn off hide-empty/full/password filters if necessary. If the server is locked and the check fails, use direct join.
