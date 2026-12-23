@@ -8,6 +8,7 @@ import org.teavm.jso.JSBody;
 /** Monitor the real APK lifecycle without substituting any screens or drawing calls. */
 public final class Lifecycle implements ApplicationListener {
     private final Game game;
+    private final port.LocalSaves saves = new port.LocalSaves();
     private boolean menuShown;
     @JSBody(script = "return location.search === '?check';")
     private static native boolean checking();
@@ -16,11 +17,13 @@ public final class Lifecycle implements ApplicationListener {
     private final boolean check = checking();
     public Lifecycle(Game game) { this.game = game; }
     public void create() {
+        saves.restore();
         game.create();
         System.out.println("HinterLands: created");
     }
     public void render() {
         game.render();
+        if (menuShown) saves.update(game);
         if (check && game.screen instanceof GameScreen screen && screen.my_char != null)
             observe(screen.my_char.x, screen.my_char.y);
         if (!menuShown && game.screen instanceof LoadingScreen && ((LoadingScreen) game.screen).menu != null) {
