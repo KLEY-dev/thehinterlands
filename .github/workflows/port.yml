@@ -1,9 +1,9 @@
 name: Compile original game for browsers
 on:
   push:
-    paths: ['browser/port/src/**', 'browser/port/saves.js', 'browser/port/controls.js', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
+    paths: ['browser/port/src/**', 'browser/port/saves.js', 'browser/port/controls.js', 'browser/port/cloud.js', 'browser/port/prepare.py', 'mod/backup/CloudMotion.java', 'mod/*.py', 'mod/*.in', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   web:
     runs-on: ubuntu-24.04
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          persist-credentials: false
+          persist-credentials: true
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -40,14 +40,14 @@ jobs:
         id: portable
         with:
           path: browser/port/build/portable
-          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
+          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py', 'browser/port/prepare.py') }}
       - if: steps.portable.outputs.cache-hit != 'true'
         run: python3 ios/prepare.py --vanilla-web
       - if: steps.portable.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: browser/port/build/portable
-          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py') }}
+          key: vanilla-web-${{ hashFiles('mod/*.py', 'mod/*.in', 'mod/input/original.bin', 'ios/prepare.py', 'browser/port/prepare.py') }}
       - name: Translate game bytecode
         shell: bash
         run: |
@@ -70,3 +70,12 @@ jobs:
             browser/port/runtime.zip
             menu.png
             world.png
+      - name: Collect browser Cloud test runtime
+        if: github.ref == 'refs/heads/arena/f5da637d-thehinterlands' && always() && hashFiles('browser/port/build/dist/webapp/game.js') != ''
+        run: |
+          python3 browser/port/runtime.py pack
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/port/runtime.zip
+          git commit -m 'Build TeaVM runtime with Cloud browser transport'
+          git push origin arena/f5da637d-thehinterlands

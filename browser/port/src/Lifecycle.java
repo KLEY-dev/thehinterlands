@@ -23,6 +23,7 @@ public final class Lifecycle implements ApplicationListener {
         System.out.println("HinterLands: created");
     }
     public void render() {
+        port.Transport.poll();
         Desktop.update(game);
         game.render();
         Desktop.endFrame();

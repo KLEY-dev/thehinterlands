@@ -133,6 +133,8 @@ def main():
         tmp = Path(work)
         decoded = tmp / "original"
         subprocess.run([*apktool, "d", "-r", APK, "-o", decoded], check=True)
+        if WEB:
+            subprocess.run([sys.executable, ROOT / "browser/port/prepare.py", decoded], check=True)
         if not WEB:
             subprocess.run([sys.executable, ROOT / "mod/patch.py", decoded], check=True)
         port = extract(decoded, tmp)
