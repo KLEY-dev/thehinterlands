@@ -4,7 +4,7 @@ repositories {
 }
 sourceSets.main.java {
     srcDirs = ['src', '../../ios/src']
-    include 'Catalog.java', 'Parity.java', 'ApiAdapter.java', 'BrowserApi.java', 'GameReflection.java', 'Lifecycle.java', 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java'
+    include 'LocalSaves.java', 'Catalog.java', 'Parity.java', 'ApiAdapter.java', 'BrowserApi.java', 'GameReflection.java', 'Lifecycle.java', 'Offline.java', 'WebLauncher.java', 'CompileWeb.java', 'Platform.java'
 }
 dependencies {
     implementation 'org.ow2.asm:asm-commons:9.8'

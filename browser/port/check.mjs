@@ -101,6 +101,33 @@ try {
     const after = await page.evaluate(() => window.playerPosition);
     log(`APK joystick: ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
     if (before.x === after.x) throw Error('No player motion detected');
+    await page.keyboard.press('Control+s');
+    await page.waitForFunction(
+      () =>
+        !window.hlSaves.requested &&
+        window.hlSaves.paths.some((p) => p.endsWith('.plr')) &&
+        window.hlSaves.paths.some((p) => p.includes('/Forest/')),
+      null,
+      { timeout: 10000 },
+    );
+    await page.waitForTimeout(1200);
+    const restored = page.waitForEvent('console', {
+      predicate: (m) => m.text() === 'HinterLands: menu initialized',
+      timeout: 60000,
+    });
+    await page.reload();
+    await restored;
+    await page.waitForTimeout(2200);
+    await tap(480, 362);
+    await tap(528, 438);
+    await tap(915, 555);
+    await tap(916, 555);
+    await page.waitForFunction(
+      () => window.playerPosition?.x > 0 && window.playerPosition.y > 0,
+      null,
+      { timeout: 30000 },
+    );
+    log('Reopened saved character and world after reload');
     if ([...messages].some((m) => m.includes('KryoException')))
       throw Error('Serialization failed');
   } finally {

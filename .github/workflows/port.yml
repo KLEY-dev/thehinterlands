@@ -1,7 +1,7 @@
 name: Compile original game for browsers
 on:
   push:
-    paths: ['browser/port/src/**', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
+    paths: ['browser/port/src/**', 'browser/port/saves.js', 'browser/port/build.gradle', 'browser/port/check.mjs', 'browser/port/runtime.py', 'ios/prepare.py', 'ios/src/Platform.java', 'mod/input/original.bin', '.github/workflows/port.yml']
 permissions:
   contents: read
 jobs:
