@@ -23,6 +23,45 @@ public final class Offline {
         reader.accept(new ClassVisitor(ASM9,new ApiAdapter(writer)) {
             @Override public MethodVisitor visitMethod(int flags, String name, String desc, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(flags,name,desc,signature,exceptions);
+                String cls = reader.getClassName();
+                if (cls.equals("com/ackmi/basics/common/Game") && name.equals("render")) {
+                    // Android assumes frames last >=14ms. Preserve the 200ms stall cap,
+                    // but don't advance every 144 Hz frame by twice its actual duration.
+                    return new MethodVisitor(ASM9, method) {
+                        @Override public void visitLdcInsn(Object value) {
+                            super.visitLdcInsn(Float.valueOf(.014f).equals(value) ? Float.valueOf(0f) : value);
+                        }
+                    };
+                }
+                boolean buttons = cls.endsWith("/ingame/GameUI") && name.equals("UpdatePlayButtons");
+                boolean world = cls.endsWith("/ui/InteractWithWorldUI") && name.equals("UpdateInputInteractWorld");
+                if (buttons || world) {
+                    return new MethodVisitor(ASM9, method) {
+                        @Override public void visitFieldInsn(int op, String owner, String field, String type) {
+                            super.visitFieldInsn(op, owner, field, type);
+                            if ((buttons && op == GETFIELD && field.equals("down")) ||
+                                (world && op == GETSTATIC && field.equals("controls_on_screen"))) {
+                                super.visitMethodInsn(INVOKESTATIC, "com/ackmi/the_hinterlands/ingame/Desktop",
+                                    buttons ? "blockDown" : "touchControls", "(Ljava/lang/Boolean;)Ljava/lang/Boolean;", false);
+                            }
+                        }
+                    };
+                }
+                // Some floating labels have no usable wrapping box. Newer libGDX
+                // splits even a single word into glyphs when given a tiny width.
+                if (cls.equals("com/ackmi/basics/ui/FontRef") && name.equals("drawWrapped")) {
+                    return new MethodVisitor(ASM9, method) {
+                        @Override public void visitCode() {
+                            super.visitCode();
+                            visitVarInsn(ALOAD, 0);
+                            visitVarInsn(ALOAD, 2);
+                            visitVarInsn(FLOAD, 5);
+                            visitMethodInsn(INVOKESTATIC, "port/BrowserApi", "wrapWidth",
+                                "(Lcom/ackmi/basics/ui/FontRef;Ljava/lang/CharSequence;F)F", false);
+                            visitVarInsn(FSTORE, 5);
+                        }
+                    };
+                }
                 // Browser tabs cannot enumerate the device's LAN interfaces.
                 if (reader.getClassName().endsWith("/MenuMultiPlayer") && name.equals("GuessIPAddress")) {
                     method.visitCode();
