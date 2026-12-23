@@ -10,6 +10,8 @@
 
 Open `/play` → **Launch browser preview** or go directly to `/native/` after deploying. This is a TeaVM build of the extracted Java game, not an emulator or a separate implementation of gameplay. The APK's own `Game.render`, screens, input, sprite batches and world generation run on the browser libGDX backend. Desktop WebGL is recommended. The first launch builds the menu world locally and may pause for several seconds. Characters and worlds are stored on this computer in IndexedDB, separate from the Android emulator. Reopen Single Player with the same site and browser profile to continue. The game autosaves roughly every 30 seconds while playing. Before reloading or closing the tab, press **Ctrl+S** (Mac: **⌘S**) and wait for confirmation. Private browsing, browser storage eviction or clearing site data can remove progress. No cloud sync. Multiplayer, Android backup/restore and LAN are not available in the browser build, even though the original menus are present. Don't use this build for an existing save.
 
+**PC controls:** Scroll down to zoom out, up to zoom in. Press **E** to toggle inventory, hold **F** to block, left-click to attack with a sword or use a tool, and right-click for a super attack. Select **1** tools/weapons, **2** blocks/items or **3** consumables. Double-tap a number to open its original item picker. Empty slots need a matching inventory item.
+
 `npm run dev` and the Wrangler deploy build use Python 3 to unpack the checked-in compiled runtime and original APK resources. [Build and test details](browser/port/README.md). Native Android and iOS releases are separate.
 
 ### Android emulator fallback
