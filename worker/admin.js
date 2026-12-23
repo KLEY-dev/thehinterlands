@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
 // Never render tokens or pass them to the Durable Object, URL or browser storage.
-export function admin(request, env, url) {
+export function admin(request, env, url, cloudWorld) {
   const enabled = (token) =>
     typeof token === 'string' &&
     /^[\x21-\x7e]{32,256}$/.test(token) &&
@@ -36,17 +36,15 @@ export function admin(request, env, url) {
   const world = url.searchParams.get('world');
   if (
     url.searchParams.getAll('world').length !== 1 ||
-    !['classic', 'legacy'].includes(world) ||
+    world !== 'classic' ||
     (wiping
-      ? request.headers.get('X-Confirm-Wipe') !== `WIPE ${world}`
+      ? request.headers.get('X-Confirm-Wipe') !== 'WIPE cloud'
       : request.headers.get('X-Confirm-Restart') !== world)
   )
     return new Response('Confirm one world', { status: 400 });
-  const name = world === 'legacy' ? 'main' : 'classic-0449';
-  return env.WORLDS.get(env.WORLDS.idFromName(name)).fetch(
-    `${url.origin}${url.pathname}?world=${world}`,
-    { method: 'POST' },
-  );
+  return cloudWorld(env).fetch(`${url.origin}${url.pathname}?world=${world}`, {
+    method: 'POST',
+  });
 }
 
 function page(restart, wipe) {
@@ -54,71 +52,67 @@ function page(restart, wipe) {
   return new Response(
     `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HinterLands · World controls</title>
+<title>HinterLands · HinterLands Cloud</title>
 <style nonce="${nonce}">
 *{box-sizing:border-box}body{background:#142324;color:#edf5ee;font:16px/1.5 system-ui;margin:0}
 main{max-width:34rem;margin:5vh auto;padding:1.5rem}small{color:#a1d4c3;letter-spacing:.14em;font-weight:bold}
 h1{margin:.25em 0;font-size:2rem}p{color:#c4d3cf}label,button,output{display:block;margin-top:1.25rem}
-select,input:not([type=checkbox]),button{font:inherit;border:1px solid #617975;border-radius:.5rem;padding:.7rem;width:100%;margin-top:.35rem;background:#203334;color:inherit}
+input:not([type=checkbox]),button{font:inherit;border:1px solid #617975;border-radius:.5rem;padding:.7rem;width:100%;margin-top:.35rem;background:#203334;color:inherit}
 button{background:#ffcb8b;color:#271b0d;cursor:pointer;font-weight:bold;margin-top:1.5rem}button:disabled{opacity:.6}output{color:#ffdfb9}
 details{margin-top:2rem;border:1px solid #ac5b56;padding:1rem;border-radius:.5rem}summary{color:#ffa99e;font-weight:bold;cursor:pointer}#wipe button{background:#ff998e}code{color:#fff;font-size:1rem}
 </style>
-<main><small>HINTERLANDS / HOST</small><h1>World controls</h1>
-<label>World<select id="world"><option value="classic">Classic · cloud</option><option value="legacy">Legacy · cloud-old</option></select></label>
+<main><small>HINTERLANDS / HOST</small><h1>HinterLands Cloud</h1>
+
 ${
   restart
     ? `<form id="restart" method="post" autocomplete="off">
 <h2>Restart world</h2><p>Players can rejoin immediately. Saves, builds and inventories stay. Loose drops, wild mobs and pending requests disappear.</p>
 <label>Restart token<input type="password" required minlength="32" maxlength="256" autocomplete="off"></label>
 <label><input type="checkbox" required> I understand this disconnects everyone in this world.</label>
-<button>Restart selected world</button></form>`
+<button>Restart world</button></form>`
     : ''
 }
 <details><summary>Wipe world · permanent</summary>
 ${
   wipe
     ? `<form id="wipe" method="post" autocomplete="off">
-<p>This disconnects all players and restores the original map. It permanently deletes every build, chest, claim, team, saved position, inventory and gold balance in the selected world. There is no undo.</p>
+<p>This disconnects all players and restores the original map. It permanently deletes every build, chest, claim, team, saved position, inventory and gold balance in the world. There is no undo.</p>
 <label>Wipe token<input type="password" required minlength="32" maxlength="256" autocomplete="off"></label>
-<label>Type <code id="phrase"></code> to confirm<input id="typed" type="text" required autocomplete="off" spellcheck="false"></label>
-<button>Wipe selected world</button></form>`
+<label>Type <code id="phrase">WIPE cloud</code> to confirm<input id="typed" type="text" required autocomplete="off" spellcheck="false"></label>
+<button>Wipe world</button></form>`
     : `<p>Disabled. Configure a separate WIPE_TOKEN secret in Cloudflare to enable wipes.</p>`
 }
 </details><output role="status"></output></main>
 <script nonce="${nonce}">
-const result = document.querySelector('output'), world = document.querySelector('#world');
+const result = document.querySelector('output');
 const phrase = document.querySelector('#phrase'), typed = document.querySelector('#typed');
-function resetForms() {
-  for (const form of document.forms) form.reset();
-  if (phrase) phrase.textContent = 'WIPE ' + world.value;
-}
-world.onchange = () => { resetForms(); result.textContent = ''; };
-resetForms();
+let busy = false;
 for (const form of document.forms) form.onsubmit = async event => {
   event.preventDefault();
-  if (world.disabled) return;
-  const selected = world.value, wiping = form.id === 'wipe';
+  if (busy) return;
+  const wiping = form.id === 'wipe';
   const action = wiping ? 'Wipe' : 'Restart';
   if (wiping && typed.value !== phrase.textContent) {
     result.textContent = 'Type the exact confirmation: ' + phrase.textContent;
     return;
   }
-  if (!window.confirm(wiping ? 'Permanently erase all progress in ' + selected + '? This cannot be undone.' : 'Restart ' + selected + ' now?')) return;
+  if (!window.confirm(wiping ? 'Permanently erase all progress in HinterLands Cloud? This cannot be undone.' : 'Restart HinterLands Cloud now?')) return;
   const headers = {Authorization: 'Bearer ' + form.querySelector('input[type=password]').value};
-  headers['X-Confirm-' + action] = wiping ? typed.value : selected;
-  resetForms();
-  for (const control of document.querySelectorAll('button, select, input')) control.disabled = true;
+  headers['X-Confirm-' + action] = wiping ? typed.value : 'classic';
+  busy = true;
+  for (const f of document.forms) f.reset();
+  for (const control of document.querySelectorAll('button, input')) control.disabled = true;
   result.textContent = 'Requesting ' + form.id + '…';
   try {
-    const response = await fetch('/admin/' + form.id + '?world=' + selected, {
+    const response = await fetch('/admin/' + form.id + '?world=classic', {
       method:'POST', redirect:'error', credentials:'omit', headers
     });
     if (response.status === 403) { result.textContent = 'Invalid ' + form.id + ' token.'; return; }
     if (!response.ok) throw Error();
     const info = await response.json();
-    result.textContent = (wiping ? 'Wiped ' : 'Restarted ') + info.world + '. Players disconnected: ' + info.disconnected + '.';
+    result.textContent = (wiping ? 'Wiped ' : 'Restarted ') + 'HinterLands Cloud. Players disconnected: ' + info.disconnected + '.';
   } catch { result.textContent = action + ' not confirmed. Check the world before retrying.'; }
-  finally { for (const control of document.querySelectorAll('button, select, input')) control.disabled = false; }
+  finally { busy = false; for (const control of document.querySelectorAll('button, input')) control.disabled = false; }
 };
 </script></html>`,
     {
