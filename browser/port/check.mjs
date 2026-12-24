@@ -40,7 +40,9 @@ try {
   const log = (text) => {
     if (messages.has(text)) return;
     messages.add(text);
-    const prefix = /^(Toggled|APK |Reopened|Error|page\.|\{)/.test(text) ? '::notice::' : '';
+    const prefix = /^(Toggled|APK |Reopened|Error|page\.|\{)/.test(text)
+      ? '::notice::'
+      : '';
     console.log(prefix + text.slice(0, 1200).replace(/[\r\n%]/g, ' '));
   };
   page.on('console', (m) => {
@@ -172,7 +174,9 @@ try {
           await new Promise(requestAnimationFrame);
           const { shield, light, heavy } = window.hudState;
           if (!shield || light || heavy !== -1)
-            throw Error('Attack while blocking: ' + JSON.stringify(window.hudState));
+            throw Error(
+              'Attack while blocking: ' + JSON.stringify(window.hudState),
+            );
         }
       });
     }
@@ -195,6 +199,10 @@ try {
     await hud(() => window.hudState.slot === 0);
     await page.mouse.click(530, 280);
     await hud(() => window.hudState.light);
+    await hud(
+      () => window.hudState.item === -32741 && window.hudState.damage === 3.5,
+    );
+    log('APK wooden sword damage: 3.5 before attack multipliers');
     await hud(() => !window.hudState.light);
     await page.mouse.click(530, 280, { button: 'right' });
     await hud(() => window.hudState.heavy !== -1);

@@ -105,6 +105,7 @@ window.hlCloud = (() => {
         if (session !== link) return;
         this.identity = link.device.id;
         const url = new URL('/play', location.href);
+        url.searchParams.set('balance', '1');
         url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         if (legacy) url.searchParams.set('world', 'legacy');
         const protocols = ['hinterlands.cloud4'];

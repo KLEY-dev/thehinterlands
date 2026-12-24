@@ -137,7 +137,7 @@ def install(root, aliases, expand, replace):
         path.write_text(replace(path.read_text(), anchor, body))
 
     file("Bag").write_text(
-        expand(packet("Bag", "nums:[S counts:[S gear:[S quick:I money:I"))
+        expand(packet("Bag", "nums:[S counts:[S gear:[S quick:I money:I soldSwords:I"))
     )
     file("Request").write_text(expand(packet("Request", "op:@Str a:I b:I")))
     anchor = ".field public items:@Items"
@@ -188,6 +188,15 @@ def install(root, aliases, expand, replace):
     iget-object v6, v5, @Hud->inventory_elder:@Elder
     iget v4, v4, @Bag->money:I
     invoke-virtual {v6, v4}, @Elder->SetGold(I)V
+    iget-object v6, v5, @Hud->store_ui:@Store
+    if-eqz v6, :store_done
+    iget-object v4, v6, @Store->visible:Ljava/lang/Boolean;
+    invoke-virtual {v4}, Ljava/lang/Boolean;->booleanValue()Z
+    move-result v4
+    if-eqz v4, :store_done
+    invoke-virtual {v6}, @Store->RefreshWindows()V
+    invoke-virtual {v6}, @Store->UpdateStoreBuyButton()V
+    :store_done
     iget-object v5, v5, @Hud->inventory_container:@Container
     invoke-virtual {v5}, @Container->InventoryChanged()V
     goto/16 :goto_0

@@ -58,14 +58,15 @@ public final class Desktop {
         }
     }
 
-    @JSBody(params={"zoom","inventory","crafting","map","slot","item","shield","light","heavy"}, script =
-        "window.hudState={zoom,inventory,crafting,map,slot,item,shield,light,heavy};")
-    private static native void report(float zoom, boolean inventory, boolean crafting, boolean map, int slot, int item, boolean shield, boolean light, int heavy);
+    @JSBody(params={"zoom","inventory","crafting","map","slot","item","shield","light","heavy","damage"}, script =
+        "window.hudState={zoom,inventory,crafting,map,slot,item,shield,light,heavy,damage};")
+    private static native void report(float zoom, boolean inventory, boolean crafting, boolean map, int slot, int item, boolean shield, boolean light, int heavy, float damage);
     public static void observe(GameScreen s) {
         if (s.state != 2 || s.game_ui == null) return;
         PlayerNew p = s.my_char;
         report(s.camera_follow.zoom, s.game_ui.inventory_elder.visible,
             s.game_ui.crafting_window_elder.visible, s.game_ui.window_social.visible, Slots.opened(s.game_ui.quick_select_btns),
-            p.GetItemHeld().id, p.shield_active, p.attack_light_anim_playing, p.attacking_heavy);
+            p.GetItemHeld().id, p.shield_active, p.attack_light_anim_playing, p.attacking_heavy,
+            PlayerNew.weaponDamage(p.GetItemHeld()));
     }
 }

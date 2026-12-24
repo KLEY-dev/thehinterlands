@@ -5,15 +5,19 @@ from pathlib import Path
 import jpype as j
 
 
-def catalog():
+def items_table():
     C = j.JClass
     items = C("com.ackmi.the_hinterlands.externalfiles.Items$Item_2015_30_04")
     with zipfile.ZipFile("mod/input/original.bin") as apk:
         raw = apk.read("assets/assets/data/bin/items.bin")
     stream = C("com.esotericsoftware.kryo.io.Input")(j.JArray(j.JByte)(raw))
-    data = C("com.esotericsoftware.kryo.Kryo")().readObject(
+    return C("com.esotericsoftware.kryo.Kryo")().readObject(
         stream, j.JArray(items).class_
     )
+
+
+def catalog():
+    data = items_table()
     ids = {str(it.name): it.id + 32768 for it in data}
     lines = [
         "// 0.449 items.bin via mod/tests/catalog.py. Indexed by signed ID + 32768.",

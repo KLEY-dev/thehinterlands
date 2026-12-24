@@ -115,7 +115,7 @@ def exercise(first, second, codec, assets):
         b.IN_PlayerPushed(m)
         assert victim.vel.x == -6
         victim.shield_active = j.JBoolean(True)
-        # ObjectPhysical20 starts with 50 shield HP. A diamond sword has
+        # ObjectPhysical20 starts with 50 shield HP. A Swordmaster sword has
         # 67 base damage; the first strong PvP swing sends 3x that amount.
         heavy = 67 * 3
         # A previously damaged shield below one quarter passes through
