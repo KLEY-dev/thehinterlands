@@ -29,15 +29,12 @@ const spots = {
   8: 8,
   9: 8,
   26: 9,
-  // Vanity slots mirror the corresponding wearable.
-  18: 2,
-  19: 0,
-  20: 4,
-  21: 5,
-  22: 7,
-  23: 1,
-  24: 3,
 };
+// PlayerNew.GetArmorShown: peers receive the visible item in the regular
+// armor slot. Only the owner's Bag carries both armor and vanity layers.
+const vanity = { 0: 18, 2: 19, 3: 20, 4: 21, 5: 22, 6: 23, 7: 24 };
+for (const [base, overlay] of Object.entries(vanity))
+  spots[overlay] = spots[base];
 const capacity = 100;
 // NPC$NPCLoaded's three merchant lists; buyback is tracked separately.
 const stock = new Set([
@@ -176,11 +173,15 @@ export class Inventory {
   profile(previous) {
     const { gear } = this.state;
     for (const [slot, name] of Object.entries(visible)) {
-      this.p.profile[name + '_equipped'] = gear[slot];
-      if (previous && previous[slot] !== gear[slot])
+      const overlay = gear[vanity[slot]] ?? NOTHING;
+      const shown = overlay === NOTHING ? gear[slot] : overlay;
+      const field = name + '_equipped';
+      const changed = this.p.profile[field] !== shown;
+      this.p.profile[field] = shown;
+      if (previous && changed)
         this.world.broadcast(
           'ItemHeldChanged',
-          { player_id: this.p.id, armor_pos: +slot, item_held: gear[slot] },
+          { player_id: this.p.id, armor_pos: +slot, item_held: shown },
           this.p,
         );
     }

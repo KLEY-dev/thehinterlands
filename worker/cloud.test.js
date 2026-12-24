@@ -1162,6 +1162,70 @@ test('a cross-claim chest rechecks all four tiles after editor access changes', 
 const item = (offset) => -32768 + offset;
 const count = (bag, id) =>
   bag.nums.reduce((n, v, i) => n + (v === item(id) ? bag.counts[i] : 0), 0);
+test('Cloud peers see vanity over armor on changes and join, but the owner keeps both layers', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const observe = (name) => {
+    const messages = [];
+    const peer = world.connect({ send: (m) => messages.push(m) });
+    world.receive(peer, frame('Login', {}));
+    world.receive(peer, frame('Login', response(pair(), name, peer.nonce)));
+    return (kind) =>
+      messages
+        .filter((m) => m.startsWith(kind + '\n'))
+        .map((m) => JSON.parse(m.split('\n')[1]));
+  };
+  const live = observe('Friend');
+  // Actual player slot, vanity slot, public field, wood and alternate wearable.
+  const outfits = [
+    [0, 18, 'head', 136, 161],
+    [2, 19, 'chest', 137, 149],
+    [3, 20, 'shoulders', 147, 156],
+    [4, 21, 'hands', 146, 155],
+    [5, 22, 'waist', 142, 151],
+    [6, 23, 'legs', 138, 150],
+    [7, 24, 'feet', 145, 154],
+  ];
+  assert.ok(
+    p.bag.exchange(
+      [],
+      outfits.flatMap(([, , , base, skin]) => [
+        [item(base), 1],
+        [item(skin), 1],
+      ]),
+    ),
+  );
+  const updates = () => live('ItemHeldChanged').filter((m) => m.armor_pos >= 0);
+  for (const [baseSlot, vanity, , base, skin] of outfits) {
+    send('ItemHeldChanged', { armor_pos: vanity, item_held: item(skin) });
+    assert.deepEqual(updates().at(-1), {
+      player_id: p.id,
+      armor_pos: baseSlot,
+      item_held: item(skin),
+    });
+    const before = updates().length;
+    send('BagAction', { op: 'equip', a: baseSlot, b: item(base) });
+    assert.equal(updates().length, before, 'armor is hidden by vanity');
+  }
+  const [view] = observe('Later')('PlayerInitial');
+  const { gear } = JSON.parse(
+    out
+      .filter((m) => m.startsWith('Bag\n'))
+      .at(-1)
+      .split('\n')[1],
+  );
+  for (const [baseSlot, vanity, field, base, skin] of outfits) {
+    assert.equal(view[field + '_equipped'], item(skin));
+    assert.equal(gear[baseSlot], item(base));
+    assert.equal(gear[vanity], item(skin));
+    send('BagAction', { op: 'equip', a: vanity, b: item(0) });
+    assert.deepEqual(updates().at(-1), {
+      player_id: p.id,
+      armor_pos: baseSlot,
+      item_held: item(base),
+    });
+  }
+});
+
 test('workerd: private bags, no offline gear, no client grants and shared inventory across old links', async (t) => {
   const mf = runtime();
   t.after(() => mf.dispose());
