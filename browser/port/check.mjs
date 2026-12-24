@@ -159,6 +159,24 @@ try {
     }
     await page.keyboard.down('f');
     await hud(() => window.hudState.shield);
+    for (const button of ['left', 'right']) {
+      await page.mouse.move(530, 280);
+      await page.mouse.down({ button });
+      await checkGuard();
+      await page.mouse.up({ button });
+      await checkGuard();
+    }
+    async function checkGuard() {
+      await page.evaluate(async () => {
+        for (let frame = 0; frame < 6; frame++) {
+          await new Promise(requestAnimationFrame);
+          const { shield, light, heavy } = window.hudState;
+          if (!shield || light || heavy !== -1)
+            throw Error('Attack while blocking: ' + JSON.stringify(window.hudState));
+        }
+      });
+    }
+    log('APK shield prevented light and heavy attacks');
     await page.keyboard.up('f');
     await hud(() => !window.hudState.shield);
     await page.mouse.move(530, 280);

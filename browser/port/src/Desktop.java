@@ -3,6 +3,7 @@ package com.ackmi.the_hinterlands.ingame;
 import com.ackmi.basics.common.Game;
 import com.ackmi.the_hinterlands.entities.PlayerNew;
 import com.ackmi.the_hinterlands.ui.inventory.Slots;
+import com.badlogic.gdx.Input;
 import org.teavm.jso.JSBody;
 
 public final class Desktop {
@@ -19,6 +20,11 @@ public final class Desktop {
     public static Boolean touchControls(Boolean enabled) { return touchOnly(enabled); }
     private static boolean blocking;
     public static Boolean blockDown(Boolean down) { return blocking || down; }
+
+    // World clicks use a separate middle-button guard before any attack or tool use.
+    public static boolean worldButtonPressed(Input input, int button) {
+        return (blocking && button == Input.Buttons.MIDDLE) || input.isButtonPressed(button);
+    }
 
     @JSBody(params={"active"}, script = "window.hlInput.menuKeys=active;")
     private static native void menuKeys(boolean active);

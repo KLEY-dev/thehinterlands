@@ -37,6 +37,15 @@ public final class Offline {
                 boolean world = cls.endsWith("/ui/InteractWithWorldUI") && name.equals("UpdateInputInteractWorld");
                 if (buttons || world) {
                     return new MethodVisitor(ASM9, method) {
+                        @Override public void visitMethodInsn(int op, String owner, String call, String descriptor, boolean itf) {
+                            if (world && op == INVOKEINTERFACE && owner.equals("com/badlogic/gdx/Input") &&
+                                    call.equals("isButtonPressed") && descriptor.equals("(I)Z")) {
+                                super.visitMethodInsn(INVOKESTATIC, "com/ackmi/the_hinterlands/ingame/Desktop",
+                                    "worldButtonPressed", "(Lcom/badlogic/gdx/Input;I)Z", false);
+                                return;
+                            }
+                            super.visitMethodInsn(op, owner, call, descriptor, itf);
+                        }
                         @Override public void visitFieldInsn(int op, String owner, String field, String type) {
                             super.visitFieldInsn(op, owner, field, type);
                             if ((buttons && op == GETFIELD && field.equals("down")) ||
