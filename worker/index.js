@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { DurableObject } from 'cloudflare:workers';
+import { rollSeed } from './terrain.js';
 import { admin } from './admin.js';
 import { CAPACITY, World } from './world.js';
 
@@ -81,7 +82,8 @@ export class HinterlandsWorld extends DurableObject {
     // rolls back and the old world, timer and sockets remain in service.
     const fresh = this.ctx.storage.transactionSync(() => {
       if (wipe) {
-        // World recreates the schema and loads the original map snapshot.
+        // The seed changes in the same transaction as clearing the edits.
+        rollSeed(this.sql);
         // Drop fixtures as well as its rows to reset its ID sequence.
         for (const table of [
           'beds',
@@ -115,7 +117,7 @@ export class HinterlandsWorld extends DurableObject {
       {
         world: 'classic',
         disconnected: players.length,
-        ...(wipe ? { wiped: true } : {}),
+        ...(wipe ? { wiped: true, seed: fresh.terrain.seed } : {}),
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );

@@ -2,6 +2,7 @@ import { frame } from './wire.js';
 import { inflateSync } from 'node:zlib';
 import { Buffer } from 'node:buffer';
 import snapshot from './vanilla.js';
+import seeds from './seeds.js';
 import * as old from './legacy.js';
 // 0.449 uses 32 px tiles and a 22528 px square recursively split into 16x16 leaves.
 export const TILE = 32,
@@ -22,16 +23,29 @@ export function drop(type) {
 export const chunkId = (x, y) =>
   Math.floor(x / LEAF) + 16 * Math.floor(y / LEAF);
 
-// Both layers are x-major, exactly like BiomeCreator.tiles[x][y]. Decode
-// lazily, outside Worker module startup, once per isolate rather than per join.
-let base;
-function classic() {
-  if (!base) {
-    const data = inflateSync(Buffer.from(snapshot.layers, 'base64'));
-    if (data.length !== 2 * SIDE * SIDE) throw Error('Invalid world snapshot');
-    base = new Int8Array(data.buffer, data.byteOffset, data.length);
-  }
-  return base;
+// Keep the seed and shuffle bag across restarts. A pre-upgrade world has
+// no row and must keep its original base until the first confirmed wipe.
+export function rollSeed(sql) {
+  const [previous] = sql.exec(
+    'SELECT seed, remaining FROM world_seed WHERE id=1',
+  );
+  let remaining = previous ? JSON.parse(previous.remaining) : [];
+  if (!remaining.length) remaining = Object.keys(seeds);
+  const choices = remaining.filter((name) => name !== previous?.seed);
+  const next = choices[Math.floor(Math.random() * choices.length)];
+  sql.exec(
+    'INSERT OR REPLACE INTO world_seed VALUES(1,?,?)',
+    next,
+    JSON.stringify(remaining.filter((name) => name !== next)),
+  );
+}
+
+// Both layers are x-major, exactly like BiomeCreator.tiles[x][y]. Keep
+// decompressed bytes on the terrain instance, never across different seeds.
+function decode(map) {
+  const data = inflateSync(Buffer.from(map.layers, 'base64'));
+  if (data.length !== 2 * SIDE * SIDE) throw Error('Invalid world snapshot');
+  return new Int8Array(data.buffer, data.byteOffset, data.length);
 }
 export const wrap = (x, width = PIXELS) =>
   x >= 0 && x < width ? x : ((x % width) + width) % width;
@@ -45,8 +59,16 @@ export const WATER = -100,
 export class Terrain {
   constructor(sql, legacy = false) {
     this.legacy = legacy;
-    this.spawn = legacy ? old.spawn : spawn;
-    this.trees = legacy ? null : snapshot.trees;
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS world_seed(id INTEGER PRIMARY KEY, seed TEXT NOT NULL, remaining TEXT NOT NULL)',
+    );
+    const [row] = sql.exec('SELECT seed FROM world_seed WHERE id=1');
+    this.seed = row?.seed ?? 'main';
+    const map = this.seed === 'main' ? snapshot : seeds[this.seed];
+    if (!map) throw Error('Missing saved world seed');
+    this.layers = legacy ? null : decode(map);
+    this.spawn = legacy ? old.spawn : map.spawn;
+    this.trees = legacy ? null : map.trees;
     this.heights = new Int16Array(SIDE);
     this.sql = sql;
     this.chunks = new Map();
@@ -61,7 +83,7 @@ export class Terrain {
     if (!this.heights[x]) {
       const start = SIDE * SIDE + x * SIDE;
       let y = SIDE;
-      while (y > 0 && classic()[start + y - 1] === AIR) y--;
+      while (y > 0 && this.layers[start + y - 1] === AIR) y--;
       this.heights[x] = y;
     }
     return this.heights[x];
@@ -69,7 +91,7 @@ export class Terrain {
   chunk(id) {
     if (this.chunks.has(id)) return this.chunks.get(id);
     const data = new Int8Array(LEAF * LEAF * 2);
-    const layers = this.legacy ? null : classic();
+    const layers = this.layers;
     for (let x = 0; x < LEAF; x++) {
       const tx = (id % 16) * LEAF + x,
         top = this.legacy ? old.surface(tx) : 0;
