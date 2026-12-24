@@ -128,27 +128,24 @@ export class Life {
       scatterSpeeds[Math.floor(Math.random() * scatterSpeeds.length)];
     this.drop(x, y, type, count, Math.random() < 0.5 ? -speed : speed, true);
   }
-  // A tree creates several pickups on the same frame. Alternate launch sides
-  // and sample the APK's speeds without replacement per side so equal rolls
-  // can't send the entire crown down a single trajectory.
-  treeBurst() {
-    let side = Math.random() < 0.5 ? -1 : 1;
-    const left = [],
-      right = [];
-    return (x, y, type) => {
-      const speeds = side < 0 ? left : right;
-      if (!speeds.length) speeds.push(...scatterSpeeds);
-      const index = Math.floor(Math.random() * speeds.length);
-      const velocity = side * speeds.splice(index, 1)[0];
-      side = -side;
-      // Separate the origins slightly even before the first client physics
-      // frame. Don't offset a pickup into a block beside the trunk.
-      const start = wrap(x + velocity / 2);
-      const edge = start + (velocity > 0 ? TILE * 0.8 : 0);
-      this.drop(this.solid(edge, y) ? x : start, y, type, 1, velocity, true);
-    };
+  // ServerGame centers the 0.8-tile foreground pickup by its lower-left
+  // corner. Background drops use the edit coordinates. Neither is thrown.
+  mined(x, y, type, foreground) {
+    const origin = (v) =>
+      foreground
+        ? Math.floor(v / TILE) * TILE + Math.trunc((TILE * (1 - 0.8)) / 2)
+        : Math.trunc(v);
+    this.drop(origin(x), origin(y), type, 1, 0, false, 1250);
   }
-  drop(x, y, item_type, count = 1, velocity = 0, scattered = false) {
+  drop(
+    x,
+    y,
+    item_type,
+    count = 1,
+    velocity = 0,
+    scattered = false,
+    delay = scattered ? 1250 : velocity ? 1500 : 450,
+  ) {
     if (!validItem(item_type) || !stackSize(count)) return;
     if (this.drops.size >= 256) this.removeDrop(this.drops.keys().next().value);
     const collectable_id = (this.nextDrop = (this.nextDrop + 1) % 32768);
@@ -168,7 +165,7 @@ export class Life {
       vy: Math.abs(velocity) / 2,
       scattered,
       stepAt: now,
-      ready: now + (scattered ? 1250 : velocity ? 1500 : 450),
+      ready: now + delay,
       expires: now + 300000,
     });
     this.world.broadcast('CollectableSpawn', packet);

@@ -115,27 +115,51 @@ def exercise(first, second, codec, assets):
         b.IN_PlayerPushed(m)
         assert victim.vel.x == -6
         victim.shield_active = j.JBoolean(True)
-        victim.shield_health = victim.shield_health_total = 80
-        strike(25)
-        assert victim.shield_health == 60 and victim.health == 100
-        victim.shield_active = j.JBoolean(False)
-        strike(25)
-        assert victim.health == 100  # still invincible from shield hit
+        # ObjectPhysical20 starts with 50 shield HP. A diamond sword has
+        # 67 base damage; the first strong PvP swing sends 3x that amount.
+        heavy = 67 * 3
+        # A previously damaged shield below one quarter passes through
+        # only the truncated deficit (12.5 - 5), not the sword's full damage.
+        victim.shield_health_total = 50
+        victim.shield_health = 5
+        victim.shield_blocking_size = 0.1
+        strike(heavy)
+        assert not victim.shield_active and victim.health == 93
+        [(to, kind, m)] = flush(b)
+        assert (to, kind, m.health) == (1, "PlayerStats", 93)
+
+        victim.health = 100
+        victim.shield_active = j.JBoolean(True)
+        victim.shield_health = 50
+        victim.shield_blocking_size = 1
+        for remaining in (37.5, 25, 12.5):
+            victim.invincible = j.JBoolean(False)  # next eligible hit
+            strike(heavy)
+            assert victim.shield_active and victim.shield_health == remaining
+            assert victim.shield_blocking_size == remaining / 50
+            strike(heavy)  # still invincible from the previous hit
+            assert victim.shield_health == remaining and victim.health == 100
+        victim.invincible = j.JBoolean(False)
+        strike(heavy)
+        assert not victim.shield_active and victim.shield_health == 0
+        assert victim.shield_blocking_size == 0 and victim.health == 99
+        [(to, kind, m)] = flush(b)
+        assert (to, kind, m.health) == (1, "PlayerStats", 99)
         victim.invincible = j.JBoolean(False)
         remote = b.game_instance.FindPlayerByID(1)
         remote.blocked = True
         strike(25)
-        assert victim.health == 100
+        assert victim.health == 99
         remote.blocked = False
         victim.armor_total = 5
         strike(25)
-        assert victim.health == 80 and victim.knocked_back
+        assert victim.health == 79 and victim.knocked_back
         [(to, kind, m)] = flush(b)
-        assert (to, kind, m.id, m.health) == (1, "PlayerStats", 2, 80)
+        assert (to, kind, m.id, m.health) == (1, "PlayerStats", 2, 79)
         m.UpdatePlayer(a.game_instance.FindPlayerByID(2))
-        assert a.game_instance.FindPlayerByID(2).health == 80
+        assert a.game_instance.FindPlayerByID(2).health == 79
         victim.invincible = j.JBoolean(False)
-        strike(100)
+        strike(heavy)
         assert (
             victim.health == 0
             and victim.state == 3

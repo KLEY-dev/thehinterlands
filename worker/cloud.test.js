@@ -315,13 +315,13 @@ test('workerd: shared plants, drops, mob hits, equipment and chest operations', 
   await b.wait('TreeUpdate', (m) => m.fruit_num === 0);
   a.send('TreeRemove', pos);
   assert.deepEqual(await b.wait('TreeRemove'), pos);
-  const picked = [];
   for (let i = 0; i < tree.fruit_num; i++) {
     const fruit = await b.wait(
       'CollectableSpawn',
       (m) => m.item_type === -32768 + 113,
     );
-    picked.push(fruit);
+    assert.equal(fruit.x, tree.x_tile * TILE);
+    assert.ok([4, 8, 12, 20].includes(Math.abs(fruit.vel_init)));
     assert.deepEqual(
       await a.wait(
         'CollectableSpawn',
@@ -332,8 +332,6 @@ test('workerd: shared plants, drops, mob hits, equipment and chest operations', 
     assert.equal(fruit.count, 1);
     assert.equal(fruit.y, (tree.y_tile + tree.height_tiles) * TILE);
   }
-  assert.ok(picked[0].vel_init * picked[1].vel_init < 0);
-  assert.notEqual(picked[0].x, picked[1].x);
   assert.ok(
     !b.messages.some(
       ([k, m]) => k === 'CollectableSpawn' && m.item_type === -32768 + 114,
@@ -1345,6 +1343,29 @@ test('chest moves conserve stacks on duplicate withdrawals, rejected deposits an
   assert.equal(p.bag.has(item(22)), false);
 });
 
+test('mining either layer drops one unthrown pickup, not a tree burst', async (t) => {
+  const { world, send, out } = await localGame(t);
+  const col = 280,
+    row = 578;
+  for (const fg of [true, false]) {
+    world.terrain.set(col, row, fg, -127);
+    out.length = 0;
+    const edit = { x: col * TILE + 10.5, y: row * TILE + 19.75, type: AIR };
+    const kind = fg ? 'TileSetTypeFG' : 'TileSetTypeBG';
+    send(kind, edit);
+    send(kind, edit);
+    const drops = out.filter((m) => m.startsWith('CollectableSpawn\n'));
+    assert.equal(drops.length, 1);
+    const d = JSON.parse(drops[0].split('\n')[1]);
+    assert.equal(d.count, 1);
+    assert.equal(d.vel_init, 0);
+    assert.equal(d.x, col * TILE + (fg ? 3 : 10));
+    assert.equal(d.y, row * TILE + (fg ? 3 : 19));
+    const state = world.life.drops.get(d.collectable_id);
+    assert.equal(state.ready - state.stepAt, 1250);
+  }
+});
+
 test('workerd: mine, collect exactly once, reconnect and spend only the mined block', async (t) => {
   const mf = runtime();
   t.after(() => mf.dispose());
@@ -1356,6 +1377,11 @@ test('workerd: mine, collect exactly once, reconnect and spend only the mined bl
   const edit = (p, type) => p.send('TileSetTypeFG', { ...tile, type });
   edit(miner, -127);
   edit(miner, AIR);
+  const mined = await miner.wait('CollectableSpawn');
+  assert.equal(mined.count, 1);
+  assert.equal(mined.vel_init, 0);
+  assert.equal(mined.x, 270 * TILE + 3);
+  assert.equal(mined.y, 577 * TILE + 3);
   await miner.wait('CollectableCollected');
   assert.equal(
     count(await miner.wait('Bag', (bag) => count(bag, 1) > 0), 1),
@@ -1433,7 +1459,7 @@ test('cutting a cherry tree scatters individual logs and fruit; pickups and craf
   world.stream(p);
   const tree = world.plants.at(56, 548);
   assert.equal(tree.type, 1);
-  // Even a constant RNG must not stack all the drops together.
+  // Independent APK rolls may coincide; there is no forced fan or offset.
   const random = t.mock.method(Math, 'random', () => 0);
   out.length = 0;
   send('TreeRemove', pos);
@@ -1447,11 +1473,11 @@ test('cutting a cherry tree scatters individual logs and fruit; pickups and craf
   assert.equal(new Set(drops.map((d) => d.collectable_id)).size, total);
   assert.deepEqual(
     drops.slice(0, 8).map((d) => d.vel_init),
-    [-4, 4, -8, 8, -12, 12, -20, 20],
+    Array(8).fill(-4),
   );
   for (const [index, d] of drops.entries()) {
     assert.equal(d.count, 1);
-    assert.equal(d.x, x + d.vel_init / 2);
+    assert.equal(d.x, x);
     assert.equal(d.y, y + TILE * Math.min(index + 1, tree.height_tiles));
     assert.equal(d.item_type, item(index < tree.height_tiles ? 52 : 70));
   }
@@ -1459,7 +1485,7 @@ test('cutting a cherry tree scatters individual logs and fruit; pickups and craf
   for (let ms = 100; ms <= 1000; ms += 100) world.tick(now + ms);
   const positions = [...world.life.drops.values()].map((d) => d.packet.x);
   assert.equal(positions.length, total);
-  assert.ok(Math.min(...positions) < x && Math.max(...positions) > x);
+  assert.ok(positions.some((pos) => pos < x));
   for (let ms = 1100; ms <= 2200; ms += 100) world.tick(now + ms);
   assert.equal(world.life.drops.size, 0);
   assert.equal(

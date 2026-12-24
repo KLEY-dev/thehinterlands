@@ -336,8 +336,9 @@ assert packets["QuadTreeDef"].width == 22528
 print("JVM to Worker login and world load passed")
 assert len(packets["ChestSendItems"].item_nums) == 40
 assert packets["ItemPlaceInWorld"].type == -32708
-assert len(fruit) == 2 and fruit[0][0] != fruit[1][0] and fruit[0][1] * fruit[1][1] < 0
-print("Worker fruit drops -> APK opposing launch velocities passed")
+assert len(fruit) == 2
+assert all(x == 281 * 32 and abs(v) in (4, 8, 12, 20) for x, v in fruit)
+print("Worker fruit drops -> APK independent launch velocities passed")
 assert packets["TreeNetwork"].height_tiles >= 2
 assert packets["EnemySpawned"].size in (1, 2, 3)
 assert packets["TroutSpawned"].size == 2
