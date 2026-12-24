@@ -60,6 +60,31 @@ const stock = new Set([
   162,
   ...Array.from({ length: 51 }, (_, i) => 163 + i),
 ]);
+// NPC$NPCLoaded.CreateNPCMystery: Tolen 1..13, then Tara 1..2 in
+// the Bag bit mask. The stock belongs to the world, not a merchant session.
+const masterSwords = new Map(
+  [...Array.from({ length: 13 }, (_, i) => 163 + i), 212, 213].map((id, i) => [
+    item(id),
+    1 << i,
+  ]),
+);
+export function loadSwordStock(sql) {
+  sql.exec(
+    'CREATE TABLE IF NOT EXISTS sword_stock(id INTEGER PRIMARY KEY, sold INTEGER NOT NULL)',
+  );
+  const [row] = sql.exec('SELECT sold FROM sword_stock WHERE id=1');
+  if (row) return row.sold;
+  // First upgrade only: don't mint replacements for swords already saved.
+  let sold = 0;
+  for (const { id } of sql.exec(`
+    SELECT json_extract(slot.value, '$[0]') AS id FROM bags, json_each(bags.body, '$.slots') slot
+    UNION SELECT json_extract(slot.value, '$[0]') AS id FROM fixtures, json_each(fixtures.contents) slot
+  `))
+    sold |= masterSwords.get(id) ?? 0;
+  sql.exec('INSERT INTO sword_stock VALUES(1,?)', sold);
+  return sold;
+}
+
 // One basic tool of each kind is a permanent fallback. It cannot be farmed
 // into gold, tradable stacks or extra death drops by repeated reconnects.
 const basicTools = [24, 25, 26].map(item);
@@ -204,7 +229,10 @@ export class Inventory {
       nums[i] = id;
       counts[i] = n;
     });
-    this.p.send('Bag', { nums, counts, gear, money, quick });
+    // Older Cloud-4 decoders don't know the extra field.
+    const bag = { nums, counts, gear, money, quick };
+    if (this.p.balanced) bag.soldSwords = this.world.soldSwords;
+    this.p.send('Bag', bag);
   }
   // No partial debits on full bags, failed recipes or stale chest requests.
   change(fn) {
@@ -298,6 +326,36 @@ export class Inventory {
       return give(s, id, yieldCount);
     });
   }
+  buySword(id, bit, cost) {
+    const w = this.world;
+    if (w.soldSwords & bit) {
+      this.p.notice(
+        'Sold out. Only one of each Swordmaster sword is sold per world.',
+      );
+      return false;
+    }
+    const next = structuredClone(this.state);
+    if (next.money < cost || !give(next, id, 1)) return false;
+    next.money -= cost;
+    // No await or notifications between claiming the model and saving the
+    // purchase. Publish the new state only after both writes succeed.
+    const sale = w.transactionSync(() => {
+      const [row] = w.sql.exec(
+        'UPDATE sword_stock SET sold=sold | ? WHERE id=1 AND (sold & ?)=0 RETURNING sold',
+        bit,
+        bit,
+      );
+      if (row) this.save(next);
+      return row;
+    });
+    if (!sale) return false;
+    this.state = next;
+    w.soldSwords = sale.sold;
+    // World.receive already syncs the buyer, including on denial.
+    for (const peer of w.online)
+      if (peer !== this.p && peer.balanced) peer.bag.sync();
+    return true;
+  }
   command({ op, a, b }) {
     if (!Number.isInteger(a) || !Number.isInteger(b)) return false;
     if (op === 'equip')
@@ -334,6 +392,19 @@ export class Inventory {
         return this.craft(a);
       case 'sell':
       case 'buy': {
+        const sword = masterSwords.get(a);
+        if (op === 'buy' && sword) {
+          if (
+            !this.world.life
+              .villagers()
+              .some(
+                (npc) =>
+                  npc.id === -126 && distance(npc, this.p.profile) <= 640,
+              )
+          )
+            return false;
+          return this.buySword(a, sword, cost);
+        }
         if (
           !this.world.life
             .villagers()
@@ -350,7 +421,8 @@ export class Inventory {
             })
           )
             return false;
-          this.buyback.set(a, sold + 1);
+          if (!sword) this.buyback.set(a, sold + 1);
+          else this.p.notice('Swordmaster swords cannot be bought back.');
           return true;
         }
         if (!sold && !stock.has(offset)) return false;

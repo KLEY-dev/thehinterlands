@@ -32,6 +32,9 @@
     const-string v1, "wss://thehinterlands.enclave-empire.workers.dev/play?world=legacy"
   :selected_world
     invoke-virtual {v0, v1}, Lokhttp3/Request$Builder;->url(@Str)Lokhttp3/Request$Builder;
+    const-string v1, "X-Hinterlands-Balance"
+    const-string v2, "1"
+    invoke-virtual {v0, v1, v2}, Lokhttp3/Request$Builder;->header(@Str@Str)Lokhttp3/Request$Builder;
     const-string v1, "X-Hinterlands-Entities"
     const-string v2, "2"
     invoke-virtual {v0, v1, v2}, Lokhttp3/Request$Builder;->header(@Str@Str)Lokhttp3/Request$Builder;

@@ -1,7 +1,7 @@
 """Exercise translated mod bytecode against in-memory preferences."""
 
 import sys
-from catalog import catalog
+from catalog import catalog, items_table
 from backup import backup
 from pathlib import Path
 import json
@@ -362,6 +362,25 @@ assert (
     and miner.item_held.id == -32768 + 24
 )
 assert miner.chest_equipped.id == -32768 + 140 and miner.head_equipped.id == -32768
+# Exercise the patched player methods with all 214 original item records.
+probe = C(g + "entities.PlayerNew")()
+probe.bagLast = C(n + "Bag")()
+master = [f"sword_tolen{i}" for i in range(1, 14)] + ["sword_tara1", "sword_tara2"]
+ordinary = []
+for weapon in items_table():
+    name = str(weapon.name)
+    scaled = name.startswith("sword_") and name not in master
+    if scaled:
+        ordinary.append(name)
+    expected = weapon.damage / 2 if scaled else weapon.damage
+    probe.mainhand_equipped = probe.item_held = weapon
+    probe.GetTotalDamage()
+    assert probe.damage_total_current == expected, name
+    for i, sold in enumerate(master):
+        probe.bagLast.soldSwords = 1 << i
+        assert probe.swordSold(weapon) == (sold == name), name
+assert len(ordinary) == 7
+print("APK sword damage and sold-out masks verified against items.bin")
 miner.bagChanges()
 assert miner.bagServer.sent is None
 miner.mainhand_equipped = miner.item_held

@@ -4,7 +4,11 @@
 
 **[Download Hinterlands.ipa](./Hinterlands.ipa?raw=true)** — unsigned iPhone test build; sign it for your device before installing. See [iOS notes](ios/README.md).
 
-**Cloud-4 v108 — HinterLands Cloud** is a side-by-side test build (`com.ackmi.hinterlands_cloud`) with the same signing certificate as v106. Update v106 or v107 in place. **Keep v105 installed.** The new app uses separate private saves and a separate Android Keystore. To keep your character, claims and server inventory, make a verified backup in v105 and restore it in HinterLands Cloud **before playing**. Without a restore, the same name will be a different account. Deploy the matching Worker for the 12-player cap and updated movement. Install v108 for NPC animation, enemy smoothing and warm latency measurement. No world reset is required.
+**Cloud-4 v109 — HinterLands Cloud** is a side-by-side test build (`com.ackmi.hinterlands_cloud`) with the same signing certificate as v106. Update v106–v108 in place. **Keep v105 installed.** The new app uses separate private saves and a separate Android Keystore. To keep your character, claims and server inventory, make a verified backup in v105 and restore it in HinterLands Cloud **before playing**. Without a restore, the same name will be a different account. Install v109 or hard-refresh the browser for the new sword damage and shop display. No world reset is required.
+
+**Sword balance:** Wood, stone, copper, iron, silver, gold and diamond swords deal half base damage in single-player and multiplayer, against players and creatures. Diamond now has 33.5 base damage. Attack multipliers apply before normal hit rounding. Armor and shield rules are unchanged. All 13 Tolen and both Tara swords retain 67 base damage.
+
+**Cloud Swordmaster:** Each model sells once across the entire server until a world wipe. Restarting, deleting, dropping or selling the sword does not restock it. Sold swords cannot be bought back. The first upgrade counts existing swords in saved inventories and chests without removing duplicates. Offline shops and LAN do not share Cloud stock.
 
 ## Browser port (experimental)
 

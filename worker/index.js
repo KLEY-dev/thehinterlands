@@ -69,6 +69,11 @@ export class HinterlandsWorld extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
   }
+  loadWorld() {
+    return new World(this.sql, false, (fn) =>
+      this.ctx.storage.transactionSync(fn),
+    );
+  }
   reset(wipe) {
     const old = this.world;
     const players = old.online;
@@ -83,6 +88,7 @@ export class HinterlandsWorld extends DurableObject {
           'fixtures',
           'claims',
           'bags',
+          'sword_stock',
           'players',
           'tiles',
           'vegetation',
@@ -95,7 +101,7 @@ export class HinterlandsWorld extends DurableObject {
         for (const p of players) old.save(p);
         old.saveClock();
       }
-      return new World(this.sql);
+      return this.loadWorld();
     });
     clearInterval(this.timer);
     this.timer = null;
@@ -118,7 +124,7 @@ export class HinterlandsWorld extends DurableObject {
     const url = new URL(request.url);
     if (url.pathname === '/admin/restart' || url.pathname === '/admin/wipe') {
       if (request.method !== 'POST') return new Response(null, { status: 405 });
-      this.world ??= new World(this.sql);
+      this.world ??= this.loadWorld();
       return this.reset(url.pathname === '/admin/wipe');
     }
     if (url.pathname !== '/play')
@@ -136,7 +142,7 @@ export class HinterlandsWorld extends DurableObject {
         },
         { headers: { 'Cache-Control': 'no-store' } },
       );
-    this.world ??= new World(this.sql);
+    this.world ??= this.loadWorld();
     const browser = browserUpgrade(request);
     if (!browser && request.headers.get('X-Hinterlands-Protocol') !== '4')
       return new Response('Update Hinterlands.apk for world inventories', {
@@ -148,6 +154,9 @@ export class HinterlandsWorld extends DurableObject {
     server.accept();
     const world = this.world;
     const session = world.connect(server);
+    session.balanced = browser
+      ? url.searchParams.get('balance') === '1'
+      : request.headers.get('X-Hinterlands-Balance') === '1';
 
     const timeout = setTimeout(() => {
       if (!session.profile) end(4001, 'Login timeout');

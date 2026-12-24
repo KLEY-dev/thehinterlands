@@ -266,6 +266,9 @@ stub(
 methods = (
     routine(player, "Damage(IB)V")
     + routine(player, "DamageByPlayer(")
+    + routine(player, "static weaponDamage(")
+    + routine(player, "swordSold(")
+    + routine(player, "GetTotalDamage(")
     + routine(player, "SetAlive()V")
     + routine(player, "SetSpawn(FF)V")
     + routine(player, "TeleportToSpawn()V")
@@ -420,6 +423,7 @@ stub(
     methods="SetVelocityInit",
     extra=".field public vel:Lcom/badlogic/gdx/math/Vector2;\n",
 )
+stub(g + "externalfiles/Items", extra=".field public static HANDS_BOTH:B\n")
 stub(g + "tools/InventoryItems", "item_nums item_count", "SetBoth")
 stub(
     n + "Cloud",
