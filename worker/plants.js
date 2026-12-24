@@ -134,7 +134,7 @@ export class Plants {
     } else if (t) {
       if (kind === 'TreeRemove') this.cut(t);
       else if (t.fruit_num) {
-        this.fruitDrops(t, false, this.world.life.treeBurst());
+        this.fruitDrops(t, false);
         t.fruit_num = 0;
         this.save(pos, t);
         this.update(t);
@@ -149,13 +149,13 @@ export class Plants {
       chunkId(x_tile, y_tile),
     );
   }
-  fruitDrops({ x_tile, y_tile, height_tiles, type, fruit_num }, cut, launch) {
+  fruitDrops({ x_tile, y_tile, height_tiles, type, fruit_num }, cut) {
     const x = x_tile * TILE,
       y = (y_tile + height_tiles) * TILE;
     for (let i = 0; i < fruit_num; i++) {
-      launch(x, y, item(fruit[type]));
+      this.world.life.scatter(x, y, item(fruit[type]));
       // Only cutting a tulip also gives the extra bulb per flower.
-      if (cut && type === 5) launch(x, y, item(seeds[type]));
+      if (cut && type === 5) this.world.life.scatter(x, y, item(seeds[type]));
     }
   }
   cut(tree) {
@@ -169,15 +169,14 @@ export class Plants {
     );
     // Tree.SetUpEverythingTreeGives and ServerGame.TreeRemove. Trunks
     // yield logs (craftable into boards); eating fruit supplies the seeds.
-    const launch = this.world.life.treeBurst();
     if (type < 3) {
       const log = item([53, 52, 54][type]);
       for (let i = 1; i <= height_tiles; i++)
-        launch(x * TILE, (y + i) * TILE, log);
+        this.world.life.scatter(x * TILE, (y + i) * TILE, log);
     } else if (!fruit_num && (type === 3 || type === 5)) {
-      launch(x * TILE, (y + 1) * TILE, item(seeds[type]));
+      this.world.life.scatter(x * TILE, (y + 1) * TILE, item(seeds[type]));
     }
-    this.fruitDrops(tree, true, launch);
+    this.fruitDrops(tree, true);
   }
   at(x, y) {
     return this.trees.get(xy(x, y));

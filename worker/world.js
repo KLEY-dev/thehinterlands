@@ -525,7 +525,7 @@ export class World {
       this.terrain.set(x, y, fg, data.type);
       this.broadcast(kind, { ...point, type: data.type }, p, chunk);
       if (data.type === AIR && drop(old))
-        this.life.drop(point.x, point.y, drop(old));
+        this.life.mined(data.x, data.y, drop(old), fg);
     }
     if (fg || toggle) this.plants.changed(x, y);
   }
