@@ -38,7 +38,7 @@ async function open(mf, url = endpoint, headers) {
     },
   });
   assert.equal(res.status, 101);
-  if (headers)
+  if (headers?.['Sec-WebSocket-Protocol'])
     assert.equal(
       res.headers.get('Sec-WebSocket-Protocol'),
       'hinterlands.cloud4',
@@ -2314,3 +2314,151 @@ test(
     fresh.socket.close();
   },
 );
+
+test('Swordmaster: only successful purchases consume stock; every model is independent and permanent', async (t) => {
+  const { world, p, reload } = await localGame(t);
+  const npc = world.life.villagers().find((n) => n.id === -126);
+  Object.assign(p.profile, { x: npc.x, y: npc.y });
+  const buy = (n) => p.bag.command({ op: 'buy', a: item(n), b: 1 });
+  assert.equal(buy(163), false);
+  p.bag.change((s) => {
+    s.money = 200000;
+    return true;
+  });
+  const old = p.bag.state;
+  const full = structuredClone(old);
+  while (full.slots.length < 100) full.slots.push([item(1), 999]);
+  p.bag.state = full;
+  assert.equal(buy(163), false);
+  p.bag.state = old;
+  npc.x += 1000;
+  assert.equal(buy(163), false);
+  npc.x -= 1000;
+  assert.equal(world.soldSwords, 0);
+  for (const n of [
+    ...Array.from({ length: 13 }, (_, i) => 163 + i),
+    212,
+    213,
+  ]) {
+    const gold = p.bag.state.money;
+    assert.equal(buy(n), true);
+    assert.equal(buy(n), false);
+    assert.equal(p.bag.state.money, gold - 10000);
+    assert.equal(p.bag.has(item(n)), true);
+  }
+  assert.equal(world.soldSwords, 32767);
+  assert.ok(p.bag.command({ op: 'sell', a: item(163), b: 1 }));
+  assert.equal(buy(163), false);
+  assert.ok(p.bag.spend(item(212)));
+  assert.equal(buy(212), false);
+  assert.equal(reload().soldSwords, 32767);
+});
+
+test('Swordmaster upgrade accounts for existing items in saved bags and chests', async (t) => {
+  const { world, p, reload } = await localGame(t);
+  p.bag.exchange(
+    [],
+    [
+      [item(163), 2],
+      [item(175), 1],
+      [item(51), 1],
+    ],
+  );
+  world.sql.exec(
+    'INSERT INTO fixtures(contents) VALUES(?)',
+    JSON.stringify([[item(213), 1]]),
+  );
+  world.sql.exec('DROP TABLE sword_stock');
+  assert.equal(reload().soldSwords, 1 | (1 << 12) | (1 << 14));
+});
+
+test('workerd: one Swordmaster copy across concurrent buyers, restart and wipe', async (t) => {
+  const restart = 'restart-swords-test-'.repeat(2),
+    wipe = 'wipe-swords-test-'.repeat(2);
+  const mf = runtime(true, { RESTART_TOKEN: restart, WIPE_TOKEN: wipe });
+  t.after(() => mf.dispose());
+  const host = async (action) => {
+    const reset = action === 'wipe';
+    const r = await mf.dispatchFetch(
+      'https://example.test/admin/' + action + '?world=classic',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + (reset ? wipe : restart),
+          [reset ? 'X-Confirm-Wipe' : 'X-Confirm-Restart']: reset
+            ? 'WIPE cloud'
+            : 'classic',
+        },
+      },
+    );
+    assert.equal(r.status, 200);
+  };
+  const enter = async (name) => {
+    const c = await open(mf, endpoint, {
+      Upgrade: 'websocket',
+      'X-World-Password': 'private',
+      'X-Hinterlands-Protocol': '4',
+      'X-Hinterlands-Balance': '1',
+    });
+    c.send('Login', response(pair(), name, c.nonce));
+    await c.wait('Finished');
+    const shop = await c.wait('NPCInitial', (m) => m.id === -126);
+    c.send('PlayerUpdateUDP', { x: shop.x, y: shop.y });
+    // Sell test supplies at the vendor for enough gold to buy one sword.
+    for (let i = 0; i < 4; i++)
+      c.send('BagAction', { op: 'sell', a: item(180), b: 1 });
+    await c.wait('Bag', (b) => b.money === 18000);
+    c.messages.length = 0;
+    return c;
+  };
+  const a = await enter('BuyerA'),
+    b = await enter('BuyerB');
+  const buy = (c) => c.send('BagAction', { op: 'buy', a: item(163), b: 1 });
+  buy(a);
+  buy(b);
+  await barrier(a, b);
+  await barrier(b, a);
+  const bags = [a, b].map(
+    (c) => c.messages.filter(([k]) => k === 'Bag').at(-1)[1],
+  );
+  assert.deepEqual(bags.map((b) => count(b, 163)).sort(), [0, 1]);
+  assert.equal(
+    bags.reduce((sum, b) => sum + b.money, 0),
+    26000,
+  );
+  assert.ok(bags.every((b) => b.soldSwords === 1));
+  await host('restart');
+  const late = await enter('Late');
+  buy(late);
+  await late.wait('NetText2', (m) => m.text.includes('Sold out'));
+  assert.equal(
+    (await late.wait('Bag', (b) => b.soldSwords === 1)).money,
+    18000,
+  );
+  await host('wipe');
+  const fresh = await enter('Fresh');
+  buy(fresh);
+  assert.equal(
+    (await fresh.wait('Bag', (b) => count(b, 163) === 1)).money,
+    8000,
+  );
+  fresh.socket.close();
+});
+
+test('legacy sword hits scale once; updated clients and Swordmaster hits pass through', async (t) => {
+  const { world, p, send } = await localGame(t);
+  const [fish] = world.life.fish.values();
+  Object.assign(p.profile, { x: fish.x, y: fish.y });
+  const hit = (damage) =>
+    send('MobDamage', { id: fish.id_byte, type: 2, damage });
+  p.bag.state.gear[10] = p.bag.state.gear[27] = item(51);
+  hit(67);
+  assert.equal(fish.stateHealth, 167);
+  p.balanced = true;
+  hit(33);
+  assert.equal(fish.stateHealth, 134);
+  p.balanced = false;
+  p.bag.state.gear[10] = p.bag.state.gear[27] = item(163);
+  hit(67);
+  assert.equal(fish.stateHealth, 67);
+});

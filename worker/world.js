@@ -1,6 +1,6 @@
 import { frame, sendFrame } from './wire.js';
 export { frame } from './wire.js';
-import { Inventory } from './inventory.js';
+import { Inventory, loadSwordStock } from './inventory.js';
 import { item } from './objects.js';
 import { cleanShots, killSelf } from './combat.js';
 import { action } from './actions.js';
@@ -44,7 +44,8 @@ function notice(p, text) {
 }
 
 export class World {
-  constructor(sql, legacy = false) {
+  constructor(sql, legacy = false, transactionSync = (fn) => fn()) {
+    this.transactionSync = transactionSync;
     this.sql = sql;
     this.sessions = new Set();
     sql.exec(
@@ -64,6 +65,7 @@ export class World {
     this.terrain = new Terrain(sql, legacy);
     this.spawn = this.terrain.spawn;
     this.objects = new ObjectsInWorld(this);
+    this.soldSwords = loadSwordStock(sql);
     this.life = new Life(this);
     this.plants = new Plants(this);
     sql.exec(
@@ -243,6 +245,27 @@ export class World {
     if (Number.isFinite(data.x)) {
       if (data.x < -PIXELS || data.x > PIXELS * 2) return;
       data.x = wrap(data.x);
+    }
+    // v109+ applies the sword multiplier in PlayerNew, before hit rounding.
+    // Older builds send unscaled melee hits. Leave utility actions and
+    // projectiles (which may land after a weapon switch) alone.
+    if (
+      !p.balanced &&
+      (kind === 'MobDamage' || kind === 'PlayerPVPDamage') &&
+      Number.isInteger(data.damage) &&
+      data.damage > 0 &&
+      data.damage <= 32767
+    ) {
+      const held = p.bag.state.gear[27];
+      if (
+        held === p.bag.state.gear[10] &&
+        [27, 31, 35, 39, 43, 47, 51].some((n) => item(n) === held) &&
+        ![...p.shots.values()].some(
+          (shot) =>
+            !shot.used && shot.expires > now && shot.damage === data.damage,
+        )
+      )
+        data.damage = Math.max(1, Math.floor(data.damage / 2));
     }
     switch (kind) {
       case 'BagAction':
