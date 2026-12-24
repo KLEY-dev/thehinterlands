@@ -2,6 +2,8 @@
 
 `runtime.zip` contains the compiled TeaVM program and browser libraries. `python3 browser/port/runtime.py install` assembles the playable files in `browser/site/native/` using the original asset bytes in `mod/input/original.bin`. Serve the site over HTTP, not `file://`. The output directory is generated and ignored. Standard Wrangler commands do the install automatically.
 
+The files in `shell/` provide the HTML entry point, fullscreen controls and Home Screen manifest. `runtime.py install` copies them over the compiled bundle, so changing these files does not require a new TeaVM runtime. `CompileWeb` copies the same shell for browser tests.
+
 ## Rebuild
 
 From the repository root with Java 21, Gradle 8.14.3, Python 3.11 and the APKTool and Enjarify versions in `.github/workflows/port.yml`:

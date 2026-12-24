@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>The HinterLands</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: black;
+        overscroll-behavior: none;
+      }
+      body {
+        height: 100vh;
+        height: 100dvh;
+        display: grid;
+        place-items: center;
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+      }
+      #fullscreen {
+        position: fixed;
+        top: env(safe-area-inset-top, 0px);
+        left: 50%;
+        transform: translateX(-50%);
+        color: white;
+        background: #101923c9;
+        width: 44px;
+        height: 44px;
+        border: 0;
+        border-radius: 0 0 12px 12px;
+        cursor: pointer;
+        touch-action: manipulation;
+        opacity: 0.55;
+      }
+      #fullscreen:hover,
+      #fullscreen:focus-visible {
+        opacity: 1;
+      }
+      #hint {
+        position: fixed;
+        top: calc(50px + env(safe-area-inset-top, 0px));
+        max-width: min(80vw, 360px);
+        margin: 0;
+        padding: 10px 14px;
+        font: 14px/1.4 system-ui;
+        color: white;
+        background: #101923ed;
+        border-radius: 8px;
+        text-align: center;
+        pointer-events: none;
+      }
+      #hint:empty {
+        display: none;
+      }
+    </style>
+  </head>
+  <body oncontextmenu="return false">
+    <div><canvas id="canvas"></canvas></div>
+    <button
+      id="fullscreen"
+      aria-label="Enter fullscreen"
+      title="Enter fullscreen"
+      hidden
+    >
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
+      </svg>
+    </button>
+    <p id="hint" role="status"></p>
+    <script src="fullscreen.js"></script>
+    <script src="game.js"></script>
+    <script src="cloud.js"></script>
+    <script src="controls.js"></script>
+    <script src="saves.js"></script>
+    <script>
+      window.addEventListener('load', () => startHinterlands());
+    </script>
+  </body>
+</html>

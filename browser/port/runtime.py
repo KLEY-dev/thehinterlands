@@ -1,6 +1,7 @@
 """Keep a compiled web runtime, not a second copy of every game resource."""
 from pathlib import Path
 import sys
+import shutil
 from zipfile import ZipFile, ZIP_DEFLATED
 import json
 
@@ -29,5 +30,7 @@ with ZipFile(port.parents[1] / 'mod/input/original.bin') as apk:
                 assert target.is_relative_to(site)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(apk.read(assets[name]) if name in assets else bundle.read(name))
+        # Keep the browser shell editable without recompiling the Java game.
+        shutil.copytree(port / 'shell', site, dirs_exist_ok=True)
     else:
         sys.exit('runtime.py pack|install')

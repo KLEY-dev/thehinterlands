@@ -19,6 +19,7 @@ const server = createServer(async (req, res) => {
       '.js': 'text/javascript',
       '.html': 'text/html',
       '.wasm': 'application/wasm',
+      '.webmanifest': 'application/manifest+json',
     };
     res.writeHead(200, {
       'Content-Type': types[extname(path)] || 'application/octet-stream',
@@ -226,6 +227,41 @@ try {
   } finally {
     await page.screenshot({ path: 'world.png' });
   }
+  await page.close();
+  const mobile = await browser.newPage({
+    viewport: { width: 844, height: 390 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+  const ready = mobile.waitForEvent('console', {
+    predicate: (m) => m.text() === 'HinterLands: menu initialized',
+    timeout: 45000,
+  });
+  await mobile.goto(url);
+  await ready;
+  const fullscreen = () =>
+    mobile.waitForFunction(
+      () => {
+        const rect = document.querySelector('#canvas').getBoundingClientRect();
+        return (
+          document.fullscreenElement === document.documentElement &&
+          document.querySelector('#fullscreen').hidden &&
+          rect.width === innerWidth &&
+          rect.height === innerHeight
+        );
+      },
+      null,
+      { timeout: 5000 },
+    );
+  await mobile.touchscreen.tap(90, 165);
+  await fullscreen();
+  await mobile.evaluate(() => document.exitFullscreen());
+  await mobile.waitForSelector('#fullscreen');
+  await mobile.touchscreen.tap(90, 165);
+  await mobile.tap('#fullscreen', { timeout: 5000 });
+  await fullscreen();
+  log('APK mobile fullscreen entry, exit and manual re-entry passed');
 } finally {
   await browser.close();
   server.close();
