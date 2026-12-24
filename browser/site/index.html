@@ -30,6 +30,13 @@
           </a>
           <p>Original game code · No emulator</p>
           <small>Single Player · HinterLands Cloud multiplayer</small>
+          <button id="share" aria-haspopup="dialog" aria-controls="share-dialog">
+            <img src="/android/play-qr.png" alt="" width="123" height="123" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4m0-8v2m-7 3v3h3" />
+            </svg>
+            <span>Scan to play</span>
+          </button>
           <details>
             <summary>Android emulator fallback</summary>
             <button id="start">Launch emulator ↗</button>
@@ -50,7 +57,15 @@
         ><a id="download">Download APK ↓</a>
       </footer>
     </main>
-    <dialog>
+    <dialog id="share-dialog" aria-labelledby="share-title">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2 id="share-title">Scan to play</h2>
+      <p>Point your phone’s camera at the code to open The HinterLands.</p>
+      <img src="/android/play-qr.png" alt="QR code for The HinterLands website" />
+      <a id="game-link" href="https://thehinterlands.enclave-empire.workers.dev/">https://thehinterlands.enclave-empire.workers.dev/</a>
+      <button id="copy-link" aria-live="polite">Copy link</button>
+    </dialog>
+    <dialog id="help-dialog">
       <form method="dialog"><button aria-label="Close">×</button></form>
       <h2>How it works</h2>
       <p>
