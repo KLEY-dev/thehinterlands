@@ -402,6 +402,7 @@ stub(
 )
 
 # Decode the original Kryo item table without creating rendering resources.
+stub(g + "ui/StoreUI", methods="packSize packPrice resale")
 asset_fields = re.findall(r"^\.field public (\w+):(\S+)", source(asset), re.M)
 stub(
     asset,

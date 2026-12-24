@@ -2512,3 +2512,34 @@ test('wipe seeds rotate distinct vanilla maps, preserving the chosen base across
   assert.deepEqual(cold.trees, fresh.trees);
   assert.equal(cold.get(0, 690, true), -125);
 });
+
+test('Chris sells repeatable 15-round pistol packs for 30 gold with single-round resale', async (t) => {
+  const { world, p, send, out } = await localGame(t);
+  const chris = world.life.villagers().find((n) => n.id === -128);
+  Object.assign(p.profile, { x: chris.x, y: chris.y });
+  const trade = (op = 'buy', b = 15) => {
+    send('BagAction', { op, a: item(130), b });
+    const bag = JSON.parse(out.at(-1).split('\n')[1]);
+    return [count(bag, 130), bag.money];
+  };
+  // The test player starts with 20 rounds, no gold.
+  p.bag.pickup(item(160), 29);
+  assert.deepEqual(trade(), [20, 29]);
+  p.bag.pickup(item(160), 61);
+  chris.x += 1000;
+  assert.deepEqual(trade(), [20, 90]);
+  chris.x -= 1000;
+  assert.deepEqual(trade(), [35, 60]);
+  assert.deepEqual(trade('sell', 1), [34, 61]);
+  assert.deepEqual(trade('buy', 999), [49, 31]);
+  assert.deepEqual(trade(), [64, 1]);
+  assert.deepEqual(trade(), [64, 1]);
+  // No space for the whole pack: don't charge or grant partial ammo.
+  p.bag.change((s) => {
+    s.money = 30;
+    s.slots.find(([id]) => id === item(130))[1] = 990;
+    while (s.slots.length < 100) s.slots.push([item(1), 999]);
+    return true;
+  });
+  assert.deepEqual(trade(), [990, 30]);
+});
