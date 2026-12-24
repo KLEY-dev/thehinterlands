@@ -266,3 +266,96 @@ summary {
   border: 1px solid #fff5;
   border-radius: 8px;
 }
+
+#share {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: #ffdc95;
+  font-size: 14px;
+}
+#share svg {
+  width: 20px;
+}
+#share img {
+  display: none;
+}
+/* Keep the code visible without displacing the launch controls on wide screens. */
+@media (min-width: 880px) and (min-height: 560px) {
+  main {
+    position: relative;
+  }
+  #share {
+    position: absolute;
+    right: clamp(16px, 3vw, 40px);
+    bottom: calc(clamp(16px, 3vw, 40px) + 46px);
+    flex-direction: column;
+    padding: 12px 12px 10px;
+    border: 1px solid #f5d496aa;
+    border-radius: 16px;
+    background: #0c1c29f5;
+    box-shadow: 0 6px 16px #00162466;
+  }
+  #share img {
+    display: block;
+    border-radius: 7px;
+  }
+  #share svg {
+    display: none;
+  }
+}
+#share-dialog {
+  width: min(390px, 94vw);
+  text-align: center;
+}
+#share-dialog h2 {
+  padding-left: 16px;
+}
+#share-dialog img {
+  width: min(287px, 100%, 54dvh);
+  margin: 16px auto;
+  border-radius: 12px;
+}
+#game-link {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #c5d1da;
+  font-size: 14px;
+  user-select: all;
+}
+#copy-link {
+  float: none;
+  margin-top: 16px;
+  background: linear-gradient(#ffe391, #ffad32);
+  color: #38200d;
+  font-size: 16px;
+  padding: 9px 22px;
+  border-radius: 9px;
+}
+@media (min-width: 600px) and (max-height: 560px) {
+  #share-dialog[open] {
+    display: grid;
+    width: min(640px, 94vw);
+    max-width: none;
+    grid-template-columns: min(246px, 62dvh) 1fr;
+    align-items: center;
+    column-gap: 24px;
+  }
+  #share-dialog form {
+    position: absolute;
+    top: 8px;
+    right: 16px;
+  }
+  #share-dialog h2 {
+    padding: 0;
+  }
+  #share-dialog img {
+    grid-area: 1 / 1 / 5 / 2;
+    width: 100%;
+    margin: 0;
+  }
+  #copy-link {
+    justify-self: center;
+  }
+}
