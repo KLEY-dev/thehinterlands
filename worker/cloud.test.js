@@ -4,7 +4,16 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { Miniflare } from 'miniflare';
 import { frame } from './world.js';
 import { spawn as legacySpawn } from './legacy.js';
-import { spawn, TILE, AIR, PIXELS, SIDE, Terrain } from './terrain.js';
+import seeds from './seeds.js';
+import {
+  spawn,
+  TILE,
+  AIR,
+  PIXELS,
+  SIDE,
+  Terrain,
+  rollSeed,
+} from './terrain.js';
 
 const endpoint = 'https://example.test/play';
 const bytes = (buffer) => Array.from(new Int8Array(buffer));
@@ -2301,14 +2310,20 @@ test(
     );
     const result = await reset(wipe);
     assert.equal(result.status, 200);
-    assert.deepEqual(await result.json(), {
+    const info = await result.json();
+    assert.ok(Object.hasOwn(seeds, info.seed));
+    assert.deepEqual(info, {
+      seed: info.seed,
       world: 'classic',
       disconnected: 1,
       wiped: true,
     });
     assert.deepEqual(await closed, [4011, 4011]);
     const fresh = await login(mf, key, 'Miner');
-    assert.deepEqual(await fresh.wait('PlayerPosInitial'), spawn);
+    assert.deepEqual(
+      await fresh.wait('PlayerPosInitial'),
+      seeds[info.seed].spawn,
+    );
     assert.deepEqual(await fresh.wait('Bag'), initial);
     assert.ok(!fresh.messages.some(([kind]) => kind === 'OwnedQuadNetwork'));
     fresh.socket.close();
@@ -2461,4 +2476,39 @@ test('legacy sword hits scale once; updated clients and Swordmaster hits pass th
   p.bag.state.gear[10] = p.bag.state.gear[27] = item(163);
   hit(67);
   assert.equal(fish.stateHealth, 67);
+});
+
+test('wipe seeds rotate distinct vanilla maps, preserving the chosen base across cold loads', async (t) => {
+  const { world, reload } = await localGame(t);
+  const { sql } = world;
+  assert.equal(world.terrain.seed, 'main');
+  const seen = new Set();
+  const profiles = new Set();
+  let previous = world.terrain;
+  for (let i = 0; i < Object.keys(seeds).length; i++) {
+    rollSeed(sql);
+    const terrain = reload().terrain;
+    assert.ok(!seen.has(terrain.seed));
+    seen.add(terrain.seed);
+    profiles.add(
+      Array.from({ length: SIDE }, (_, x) => terrain.surface(x)).join(','),
+    );
+    assert.notDeepEqual(terrain.layers, previous.layers);
+    assert.notDeepEqual(terrain.trees, previous.trees);
+    const { x, y } = terrain.spawn;
+    for (let col = Math.floor(x / TILE); col * TILE < x + 48; col++)
+      assert.ok(terrain.surface(col) * TILE <= y);
+    previous = terrain;
+  }
+  assert.equal(profiles.size, seen.size);
+  rollSeed(sql);
+  const fresh = reload().terrain;
+  assert.notEqual(fresh.seed, previous.seed);
+  fresh.set(0, 690, true, -125);
+  const cold = reload().terrain;
+  assert.equal(cold.seed, fresh.seed);
+  assert.deepEqual(cold.layers, fresh.layers);
+  assert.deepEqual(cold.spawn, fresh.spawn);
+  assert.deepEqual(cold.trees, fresh.trees);
+  assert.equal(cold.get(0, 690, true), -125);
 });

@@ -82,7 +82,7 @@ ${
 ${
   !wipeIssue
     ? `<form id="wipe" method="post" autocomplete="off">
-<p>This disconnects all players and restores the original map. It permanently deletes every build, chest, claim, team, saved position, inventory and gold balance in the world. There is no undo.</p>
+<p>This disconnects all players and starts a new map with a different seed. It permanently deletes every build, chest, claim, team, saved position, inventory and gold balance in the world. There is no undo.</p>
 <label>Wipe token<input type="password" required minlength="32" maxlength="256" autocomplete="off"></label>
 <label>Type <code id="phrase">WIPE cloud</code> to confirm<input id="typed" type="text" required autocomplete="off" spellcheck="false"></label>
 <button>Wipe world</button></form>`
@@ -117,7 +117,7 @@ for (const form of document.forms) form.onsubmit = async event => {
     if (response.status === 403) { result.textContent = 'Invalid ' + form.id + ' token.'; return; }
     if (!response.ok) throw Error();
     const info = await response.json();
-    result.textContent = (wiping ? 'Wiped ' : 'Restarted ') + 'HinterLands Cloud. Players disconnected: ' + info.disconnected + '.';
+    result.textContent = (wiping ? 'Wiped ' : 'Restarted ') + 'HinterLands Cloud. Players disconnected: ' + info.disconnected + '.' + (wiping ? ' New seed: ' + info.seed + '.' : '');
   } catch { result.textContent = action + ' not confirmed. Check the world before retrying.'; }
   finally { busy = false; for (const control of document.querySelectorAll('button, input')) control.disabled = false; }
 };
