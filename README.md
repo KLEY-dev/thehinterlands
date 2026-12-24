@@ -4,7 +4,9 @@
 
 **[Download Hinterlands.ipa](./Hinterlands.ipa?raw=true)** — unsigned iPhone test build; sign it for your device before installing. See [iOS notes](ios/README.md).
 
-**Cloud-4 v109 — HinterLands Cloud** is a side-by-side test build (`com.ackmi.hinterlands_cloud`) with the same signing certificate as v106. Update v106–v108 in place. **Keep v105 installed.** The new app uses separate private saves and a separate Android Keystore. To keep your character, claims and server inventory, make a verified backup in v105 and restore it in HinterLands Cloud **before playing**. Without a restore, the same name will be a different account. Install v109 or hard-refresh the browser for the new sword damage and shop display. No world reset is required.
+**Cloud-4 v110 — HinterLands Cloud** is a side-by-side test build (`com.ackmi.hinterlands_cloud`) with the same signing certificate as v106. Update v106–v109 in place. **Keep v105 installed.** The new app uses separate private saves and a separate Android Keystore. To keep your character, claims and server inventory, make a verified backup in v105 and restore it in HinterLands Cloud **before playing**. Without a restore, the same name will be a different account. Install v110 or hard-refresh the browser to see the new shop offer. No world reset is required.
+
+**Pistol ammo:** Chris the Wizard sells unlimited packs of 15 pistol bullets for 30 gold each. The shop buys individual bullets for 1 gold. Crafting still yields 25 rounds.
 
 **Sword balance:** Wood, stone, copper, iron, silver, gold and diamond swords deal half base damage in single-player and multiplayer, against players and creatures. Diamond now has 33.5 base damage. Attack multipliers apply before normal hit rounding. Armor and shield rules are unchanged. All 13 Tolen and both Tara swords retain 67 base damage.
 

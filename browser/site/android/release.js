@@ -1,13 +1,13 @@
 // Pin both files to one revision: the catalog's size and digest must identify
 // exactly the Android binary that Vetro passes to Package Manager.
 export const release =
-  'https://raw.githubusercontent.com/KLEY-dev/thehinterlands/26280651f508fe41a1545da12856fefaa78457ed/';
+  'https://raw.githubusercontent.com/KLEY-dev/thehinterlands/09d249b8d8421d998f7614c08e265a6afdf4c57b/';
 export const emulator = new URL('https://1vcian.me/Vetro/app/');
 emulator.search = new URLSearchParams({
   embed: '1',
   cpus: '2',
   profile: 'tablet-light',
-  app: 'hinterlands-cloud-109-0ff32d57',
+  app: 'hinterlands-cloud-110-76d11c53',
   catalog: release + 'browser/catalog.json',
   net: 'offline',
 });

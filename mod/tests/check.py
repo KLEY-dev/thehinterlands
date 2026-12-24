@@ -366,9 +366,16 @@ assert miner.chest_equipped.id == -32768 + 140 and miner.head_equipped.id == -32
 probe = C(g + "entities.PlayerNew")()
 probe.bagLast = C(n + "Bag")()
 master = [f"sword_tolen{i}" for i in range(1, 14)] + ["sword_tara1", "sword_tara2"]
+shop = C(g + "ui.StoreUI")
 ordinary = []
 for weapon in items_table():
     name = str(weapon.name)
+    if name == "bullet_pistol":
+        assert shop.packSize(weapon.id) == 15 and shop.packPrice(weapon) == 30
+        assert shop.resale(weapon, 0.3) == 1
+    else:
+        assert shop.packSize(weapon.id) == 1 and shop.packPrice(weapon) == weapon.cost
+        assert int(shop.resale(weapon, 0.3)) == int(weapon.cost * 0.3)
     scaled = name.startswith("sword_") and name not in master
     if scaled:
         ordinary.append(name)

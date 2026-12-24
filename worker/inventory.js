@@ -392,27 +392,31 @@ export class Inventory {
         return this.craft(a);
       case 'sell':
       case 'buy': {
-        const sword = masterSwords.get(a);
-        if (op === 'buy' && sword) {
-          if (
-            !this.world.life
-              .villagers()
-              .some(
-                (npc) =>
-                  npc.id === -126 && distance(npc, this.p.profile) <= 640,
-              )
-          )
-            return false;
-          return this.buySword(a, sword, cost);
-        }
+        const ammo = a === item(130),
+          sword = masterSwords.get(a);
+        // Special stock belongs to Chris and the Swordmaster respectively.
+        // The player may still sell to any merchant.
+        const vendor = op === 'sell' ? null : ammo ? -128 : sword ? -126 : null;
         if (
           !this.world.life
             .villagers()
-            .some((npc) => distance(npc, this.p.profile) <= 640)
+            .some(
+              (npc) =>
+                (vendor === null || vendor === npc.id) &&
+                distance(npc, this.p.profile) <= 640,
+            )
         )
           return false;
+        if (op === 'buy' && sword) return this.buySword(a, sword, cost);
+        // Ignore client quantities. A single round never creates a discounted pack.
+        if (op === 'buy' && ammo) {
+          return this.change((s) => {
+            s.money -= 30;
+            return give(s, a, 15);
+          });
+        }
         const sold = this.buyback.get(a) ?? 0,
-          resale = Math.floor(cost * 0.3);
+          resale = ammo ? 1 : Math.floor(cost * 0.3);
         if (op === 'sell') {
           if (
             !this.change((s) => {
@@ -421,8 +425,8 @@ export class Inventory {
             })
           )
             return false;
-          if (!sword) this.buyback.set(a, sold + 1);
-          else this.p.notice('Swordmaster swords cannot be bought back.');
+          if (sword) this.p.notice('Swordmaster swords cannot be bought back.');
+          else if (!ammo) this.buyback.set(a, sold + 1);
           return true;
         }
         if (!sold && !stock.has(offset)) return false;
