@@ -1,5 +1,5 @@
 // Cloud-4 browser adapter. The server verifies the same nonce and P-256 proof
-// as on Android. The private key never needs to leave this origin's IndexedDB.
+// as on Android. The device root private key never leaves this origin's IndexedDB.
 window.hlCloud = (() => {
   const utf8 = new TextEncoder();
   const signed = (bytes) => Array.from(new Int8Array(bytes));
@@ -7,6 +7,7 @@ window.hlCloud = (() => {
   let session;
 
   async function device() {
+    if (hlSaves.account) return recovery(hlSaves.account);
     const request = indexedDB.open('hinterlands-cloud', 1);
     const db = await new Promise((resolve, reject) => {
       request.onupgradeneeded = () =>
@@ -51,6 +52,98 @@ window.hlCloud = (() => {
     return Uint8Array.of(48, r.length + s.length, ...r, ...s);
   }
 
+  // Recovery.java: the root authorizes one portable key; a restored client
+  // reuses that grant instead of extending the chain or changing account IDs.
+  const curve = { name: 'ECDSA', namedCurve: 'P-256' };
+  const algorithm = { name: 'ECDSA', hash: 'SHA-256' };
+  const label = utf8.encode('Hinterlands:account-recovery:v1:');
+  const subtle = crypto.subtle;
+  function check(ok) {
+    if (!ok) throw Error('Invalid recovery login');
+  }
+  function rawSignature(bytes) {
+    const raw = new Uint8Array(64);
+    let at = 2;
+    for (const end of [32, 64]) {
+      check(bytes[at++] === 2);
+      const length = bytes[at++];
+      check(length > 0 && length <= 33 && at + length <= bytes.length);
+      const start = at + (length === 33 ? 1 : 0);
+      at += length;
+      raw.set(bytes.subarray(start, at), end - (at - start));
+    }
+    const canonical = der(raw);
+    check(
+      canonical.length === bytes.length &&
+        canonical.every((v, i) => bytes[i] === v),
+    );
+    return raw;
+  }
+  async function recovery(account) {
+    const size = account[0];
+    check(
+      size >= 190 &&
+        size <= 254 &&
+        size + 1 < account.length &&
+        account.length <= 1024,
+    );
+    const chain = account.slice(1, 1 + size);
+    const root = chain.slice(0, 91),
+      delegate = chain.slice(91, 182);
+    const decode = async (bytes) => {
+      const key = await subtle.importKey('spki', bytes, curve, true, [
+        'verify',
+      ]);
+      const canonical = new Uint8Array(await subtle.exportKey('spki', key));
+      check(
+        canonical.length === 91 && canonical.every((v, i) => v === bytes[i]),
+      );
+      return key;
+    };
+    check(
+      await subtle.verify(
+        algorithm,
+        await decode(root),
+        rawSignature(chain.slice(182)),
+        Uint8Array.of(...label, ...delegate),
+      ),
+    );
+    const privateKey = await subtle.importKey(
+      'pkcs8',
+      account.slice(size + 1),
+      curve,
+      false,
+      ['sign'],
+    );
+    const test = await subtle.sign(algorithm, privateKey, label);
+    check(await subtle.verify(algorithm, await decode(delegate), test, label));
+    return {
+      keys: { privateKey },
+      spki: chain.buffer,
+      id: base64(await subtle.digest('SHA-256', root)),
+    };
+  }
+  async function issue() {
+    if (hlSaves.account) return hlSaves.account;
+    const root = await device();
+    const pair = await subtle.generateKey(curve, true, ['sign', 'verify']);
+    const delegate = new Uint8Array(
+      await subtle.exportKey('spki', pair.publicKey),
+    );
+    const signature = await subtle.sign(
+      algorithm,
+      root.keys.privateKey,
+      Uint8Array.of(...label, ...delegate),
+    );
+    const secret = await subtle.exportKey('pkcs8', pair.privateKey);
+    const chain = Uint8Array.of(
+      ...new Uint8Array(root.spki),
+      ...delegate,
+      ...der(new Uint8Array(signature)),
+    );
+    return Uint8Array.of(chain.length, ...chain, ...new Uint8Array(secret));
+  }
+
   async function answer(link, profile) {
     const nonce = link.nonce;
     link.nonce = null;
@@ -84,6 +177,8 @@ window.hlCloud = (() => {
   }
   return {
     status: {},
+    recovery,
+    issue,
     async refresh() {
       const status = (this.status = {});
       const start = performance.now();
