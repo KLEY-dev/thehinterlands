@@ -114,6 +114,13 @@ def exercise(first, second, codec, assets):
         assert (to, kind) == (2, "PlayerPushed")
         b.IN_PlayerPushed(m)
         assert victim.vel.x == -6
+        # Inventory, crafting, NPCs and other panels use UI_OPEN_OTHER (1).
+        # Chat has its own value (2). Offline/LAN keep the vanilla menu guard.
+        victim.UI_open_type = j.JByte(1)
+        strike(25)
+        victim.Damage(20, j.JByte(-128))
+        assert victim.health == 100 and not b.client.sent
+        victim.bagServer = C(n + "Cloud")()
         victim.shield_active = j.JBoolean(True)
         # ObjectPhysical20 starts with 50 shield HP. A Swordmaster sword has
         # 67 base damage; the first strong PvP swing sends 3x that amount.
@@ -151,6 +158,7 @@ def exercise(first, second, codec, assets):
         strike(25)
         assert victim.health == 99
         remote.blocked = False
+        victim.UI_open_type = j.JByte(2)
         victim.armor_total = 5
         strike(25)
         assert victim.health == 79 and victim.knocked_back
@@ -175,7 +183,6 @@ def exercise(first, second, codec, assets):
         assert (to3, kind3, to4, kind4) == (2, "PlayerPosInitial", 2, "Bag")
         victim.eam = assets
         victim.items = C(g + "tools.InventoryItems")()
-        victim.bagServer = C(n + "Cloud")()
         victim.applyBag(bag)
         assert list(victim.items.item_nums)[:4] == [-32744, -32743, -32742, -32768]
         assert victim.item_held.id == -32744 and victim.chest_equipped.id == -32768
@@ -203,7 +210,7 @@ def exercise(first, second, codec, assets):
         flush(b)
         victim.shield_active = j.JBoolean(False)
         print(
-            "JVM PvP: private message, projectile, respawn, pushes, shield, invincibility, block, armor, damage, HP, death and scores passed"
+            "JVM PvP: Cloud menu damage, LAN menu protection, private message, projectile, respawn, pushes, shield, invincibility, block, armor, damage, HP, death and scores passed"
         )
         [(to, kind, packet), (_, position, loc)] = exchange(0)
         assert position == "EnemyUpdateUDP" and loc.x == 9000 and loc.y == 578 * 32
@@ -251,6 +258,7 @@ def exercise(first, second, codec, assets):
         event = C("com.esotericsoftware.spine.Event")()
         event.data = C("com.esotericsoftware.spine.EventData")()
         event.data.name = animation["events"][0]["name"]
+        victim.UI_open_type = j.JByte(1)
         victim.invincible_respawned = j.JBoolean(False)
         victim.armor_total = 0
         mob.hit_a_player = j.JBoolean(False)
