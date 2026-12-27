@@ -33,6 +33,18 @@ public final class Offline {
                         }
                     };
                 }
+                // Scale HUD measurements before the APK lays out buttons, icons and hit tests.
+                boolean pad = cls.endsWith("/ingame/GameUI");
+                boolean slots = cls.endsWith("/inventory/QuickSelectButtons") && name.equals("CreateButtons");
+                if ((pad && !name.equals("UpdatePlayButtons")) || slots) {
+                    return new MethodVisitor(ASM9, method) {
+                        @Override public void visitMethodInsn(int op, String owner, String call, String descriptor, boolean itf) {
+                            super.visitMethodInsn(op, owner, call, descriptor, itf);
+                            if (owner.endsWith("/UISolver") && call.equals(slots ? "GetMinComfortableTouchableSize" : "GetBestInGameButtonSize"))
+                                super.visitMethodInsn(INVOKESTATIC, "com/ackmi/basics/common/BrowserSettings", "scale", "(F)F", false);
+                        }
+                    };
+                }
                 boolean buttons = cls.endsWith("/ingame/GameUI") && name.equals("UpdatePlayButtons");
                 boolean world = cls.endsWith("/ui/InteractWithWorldUI") && name.equals("UpdateInputInteractWorld");
                 if (buttons || world) {
