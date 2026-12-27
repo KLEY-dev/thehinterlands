@@ -4,7 +4,9 @@
 
 **[Download Hinterlands.ipa](./Hinterlands.ipa?raw=true)** — unsigned iPhone test build; sign it for your device before installing. See [iOS notes](ios/README.md).
 
-**Cloud-4 v110 — HinterLands Cloud** is a side-by-side test build (`com.ackmi.hinterlands_cloud`) with the same signing certificate as v106. Update v106–v109 in place. **Keep v105 installed.** The new app uses separate private saves and a separate Android Keystore. To keep your character, claims and server inventory, make a verified backup in v105 and restore it in HinterLands Cloud **before playing**. Without a restore, the same name will be a different account. Install v110 or hard-refresh the browser to see the new shop offer. No world reset is required.
+**Cloud-4 v111 — HinterLands Live** (`com.ackmi.hinterlands_live`) installs alongside HinterLands Cloud because the previous test signing key is unavailable. **Keep your old app installed.** Use **Back up** in the old app, wait for **Verified backup**, then **Restore** in HinterLands Live before playing. See [migration instructions](#keep-saves-across-an-uninstall-android-6). Your original character name alone cannot recover your account, claims or inventory. No world wipe is needed.
+
+**Cloud menu damage:** On v111 and the refreshed browser, opening inventory, crafting, NPC dialogue, a shop, chest, map or chat does not prevent damage. Normal hit cooldowns, spawn protection, armor, shields and team rules still apply. Offline and LAN rules have not changed. Older clients can still connect and retain their old menu protection because they resolve incoming damage locally.
 
 **Pistol ammo:** Chris the Wizard sells unlimited packs of 15 pistol bullets for 30 gold each. The shop buys individual bullets for 1 gold. Crafting still yields 25 rounds.
 
@@ -38,7 +40,7 @@ Open [the launcher](https://thehinterlands.enclave-empire.workers.dev/play) afte
 
 1. Leave your working app and its data intact. Install the new app alongside it. Do not uninstall or clear data to resolve a signature error. A backup cannot reconstruct a key that is already gone.
 2. In the **old app**, save and exit the game, then reopen it. On the launch screen choose **Back up**, select a **new file in Documents** on your phone (not in an app-specific folder), and enter a strong, unique password of at least 12 characters twice. Wait for **Verified backup**. Keep the `.hlb` file and password separately. This is a manual snapshot; make another after playing. Keep the previous verified copy until the next one succeeds.
-3. In **HinterLands Cloud**, choose **Restore** before playing, select your own `.hlb` file, enter the password and confirm replacement. **Restore replaces local saves, game settings and the active login; it does not merge.** Back up any current data first. Tap **Close**, reopen and select **Play**. Check your characters and worlds. Use the same character name and world address to reconnect to your server inventory.
+3. In **HinterLands Live**, choose **Restore** before playing, select your own `.hlb` file, enter the password and confirm replacement. **Restore replaces local saves, game settings and the active login; it does not merge.** Back up any current data first. Tap **Close**, reopen and select **Play**. Check your characters and worlds. Use the same character name and world address to reconnect to your server inventory.
 
 The file covers the active survival and creative save tree (characters, offline inventories and local/hosted worlds), game preferences, LAN team records and an authorized recovery login. Cloud worlds, bags, claims and positions remain on the server, not in the file. Restored logins require an updated Worker or updated LAN host. The original login still works on the original installation. Never share the file and password: together they grant the same access. There is no password reset or remote revocation of an exported backup.
 

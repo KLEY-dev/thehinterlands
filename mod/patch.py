@@ -405,5 +405,21 @@ player = replace(
     goto/16 :apply_damage
     :ordinary_damage""",
 )
+# Both DamageByPlayer and its downstream Damage reject hits with a UI open.
+# Only skip that check on the Cloud gameplay clone. Keep the actual UI state
+# for input and networking, and leave hit and respawn timers on both paths.
+for reject in (":cond_1", ":cond_e"):
+    menu = """iget-byte v0, p0, @Player->UI_open_type:B
+
+    sget-byte v1, @Player->UI_OPEN_NONE:B
+
+    if-ne v0, v1, """ + reject
+    player = replace(
+        player,
+        menu,
+        """iget-object v0, p0, @Player->bagServer:@Cloud
+    if-nez v0, :check_respawn
+    """ + menu + "\n    :check_respawn",
+    )
 anchor = ".line 7543\n    :cond_8"
 file("Player").write_text(replace(player, anchor, anchor + "\n    :apply_damage"))

@@ -17,7 +17,7 @@ test('WASM launch points to the signed Android package in the same pinned releas
   assert.equal(query.get('net'), 'offline');
   assert.equal(query.get('catalog'), release + 'browser/catalog.json');
   const entry = catalog.apps.find((a) => a.id === query.get('app'));
-  assert.equal(entry.package, 'com.ackmi.hinterlands_cloud');
+  assert.equal(entry.package, 'com.ackmi.hinterlands_live');
   assert.equal(
     new URL(entry.apk, query.get('catalog')).href,
     release + 'Hinterlands.apk',

@@ -73,13 +73,13 @@ def launcher(data):
 
     names = ["com.ackmi.the_hinterlands.BackupActivity"]
     if os.environ.get("SIDE_BY_SIDE") == "1":
-        # A new test certificate cannot upgrade v105. Give this build its own
+        # A new test certificate cannot upgrade previous builds. Give this build its own
         # application ID, provider authority and label, not new Java class names.
         names.extend(
             [
-                "com.ackmi.hinterlands_cloud",
-                "com.ackmi.hinterlands_cloud.com.squareup.picasso",
-                "HinterLands Cloud",
+                "com.ackmi.hinterlands_live",
+                "com.ackmi.hinterlands_live.com.squareup.picasso",
+                "HinterLands Live",
             ]
         )
 
@@ -106,7 +106,7 @@ def launcher(data):
     put(12, 3336 + len(offsets) + len(extra))
     put(16, 65 + len(names))
     put(28, 288 + len(offsets))
-    put(3460 + 36 + 16, 110)  # versionCode
+    put(3460 + 36 + 16, 111)  # versionCode
     main = bytearray(xml[5072:5208] + xml[5428:5452])
     struct.pack_into("<I", main, 36 + 2 * 20 + 16, 0)  # exported=false
     put(5072 + 36 + 20 + 8, 65)  # raw string and typed value must agree

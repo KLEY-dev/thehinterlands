@@ -16,7 +16,7 @@ public final class Vault extends SaveFiles {
     private final boolean isolated;
     Vault(Context app) {
         super(app.getFilesDir(), app.getNoBackupFilesDir());
-        isolated = "com.ackmi.hinterlands_cloud".equals(app.getPackageName());
+        isolated = "com.ackmi.hinterlands_live".equals(app.getPackageName());
     }
 
     private static Key wrappingKey(boolean create) throws Exception {
@@ -50,7 +50,7 @@ public final class Vault extends SaveFiles {
     }
 
     public static boolean internal(Context app) {
-        return "com.ackmi.hinterlands_cloud".equals(app.getPackageName()) ||
+        return "com.ackmi.hinterlands_live".equals(app.getPackageName()) ||
             (android.os.Build.VERSION.SDK_INT >= 23 && new Vault(app).credential.exists());
     }
 
