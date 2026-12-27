@@ -13,12 +13,61 @@
     if (!persistent) timer = setTimeout(() => status.remove(), 2300);
   }
 
+  let waiter;
+  function finish(error) {
+    if (!waiter) return;
+    clearTimeout(waiter.timeout);
+    if (error) waiter.reject(error);
+    else waiter.resolve(saves.files);
+    waiter = null;
+  }
   let db,
     revision = 0,
     busy = false,
     blocked = false;
   const saves = (window.hlSaves = {
     files: {},
+    extras: {},
+    ready: false,
+    snapshot() {
+      if (!this.ready || blocked || waiter) throw Error('Storage unavailable');
+      this.requested = true;
+      return new Promise((resolve, reject) => {
+        waiter = {
+          resolve,
+          reject,
+          timeout: setTimeout(() => {
+            this.requested = false;
+            finish(Error('No save confirmation'));
+          }, 15000),
+        };
+      });
+    },
+    async replace({ files, extras, account }) {
+      if (!this.ready || blocked || busy || waiter) throw Error('Storage busy');
+      busy = true;
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('saves', 'readwrite');
+          const store = tx.objectStore('saves');
+          const read = store.get('revision');
+          read.onsuccess = () => {
+            if ((read.result ?? 0) !== revision) return tx.abort();
+            store.put(files, 'files');
+            store.put(extras, 'extras');
+            store.put(account, 'account');
+            store.put(revision + 1, 'revision');
+          };
+          tx.onabort = () =>
+            reject(tx.error || Error('Another tab saved progress'));
+          tx.oncomplete = resolve;
+        });
+        blocked = true; // Never flush the old TeaVM heap, even during reload.
+        hlCloud.stop();
+      } finally {
+        busy = false;
+      }
+    },
     paths: [],
     requested: false,
     begin() {
@@ -28,6 +77,7 @@
       return true;
     },
     fail() {
+      finish(Error('Save failed'));
       busy = false;
       notice(
         'Could not save. Check browser storage and free disk space, then press Ctrl+S to retry.',
@@ -41,7 +91,10 @@
         paths.length === this.paths.length &&
         paths.every((p) => files[p] === this.files[p])
       ) {
-        if (manual) notice('No unsaved changes');
+        if (manual) {
+          finish();
+          notice('No unsaved changes');
+        }
         return;
       }
       busy = true;
@@ -52,6 +105,7 @@
         const read = store.get('revision');
         read.onsuccess = () => {
           if ((read.result ?? 0) !== revision) {
+            finish(Error('Another tab saved progress'));
             blocked = true;
             tx.abort();
             return;
@@ -70,6 +124,7 @@
         tx.oncomplete = () => {
           revision++;
           this.files = files;
+          if (manual) finish();
           this.paths = paths;
           busy = false;
           notice('Saved on this device');
@@ -96,11 +151,15 @@
         const tx = db.transaction('saves');
         const store = tx.objectStore('saves');
         const data = store.get('files');
+        const extras = store.get('extras');
+        const account = store.get('account');
         const version = store.get('revision');
         tx.onabort = unavailable;
         tx.oncomplete = () => {
           revision = version.result ?? 0;
           saves.files = data.result ?? {};
+          saves.account = account.result;
+          saves.extras = extras.result ?? {};
           saves.paths = Object.keys(saves.files);
           if (
             (revision && !data.result) ||
@@ -118,6 +177,7 @@
               if (!blocked) saves.requested = true;
             }
           });
+          saves.ready = true;
           main();
         };
       };

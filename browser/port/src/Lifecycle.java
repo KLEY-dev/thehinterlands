@@ -26,6 +26,7 @@ public final class Lifecycle implements ApplicationListener {
         port.Transport.poll();
         Desktop.update(game);
         game.render();
+        com.ackmi.basics.common.BrowserSettings.music();
         Desktop.endFrame();
         if (menuShown) saves.update(game);
         if (check && game.screen instanceof GameScreen screen && screen.my_char != null) {

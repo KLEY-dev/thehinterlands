@@ -31,6 +31,8 @@ with ZipFile(port.parents[1] / 'mod/input/original.bin') as apk:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(apk.read(assets[name]) if name in assets else bundle.read(name))
         # Keep the browser shell editable without recompiling the Java game.
+        for name in ('cloud.js', 'saves.js', 'controls.js'):
+            shutil.copyfile(port / name, site / name)
         shutil.copytree(port / 'shell', site, dirs_exist_ok=True)
     else:
         sys.exit('runtime.py pack|install')

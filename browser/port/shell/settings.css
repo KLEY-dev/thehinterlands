@@ -1,0 +1,120 @@
+#options {
+  position: fixed;
+  left: calc(50% + 25px);
+  top: env(safe-area-inset-top, 0px);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: #101923b3;
+  color: white;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#options:hover,
+#options:focus-visible {
+  background: #101923;
+}
+#settings {
+  box-sizing: border-box;
+  width: min(94vw, 420px);
+  max-height: 94dvh;
+  border: 1px solid #476172;
+  border-radius: 17px;
+  margin: auto;
+  padding: 16px 20px;
+  background: #101e2a;
+  color: #f2f7fc;
+  font: 16px/1.35 system-ui;
+  color-scheme: dark;
+  overscroll-behavior: contain;
+}
+#settings::backdrop {
+  background: #04121db3;
+}
+#settings header,
+#settings .actions {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+}
+#settings h2 {
+  font-size: 20px;
+  margin: 0;
+}
+#settings fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+#settings label {
+  display: block;
+  margin-top: 9px;
+  font-weight: 600;
+}
+#settings p {
+  margin: 4px 0;
+  font-size: 14px;
+  color: #bbcede;
+}
+#settings output {
+  float: right;
+  color: #85dec1;
+}
+#settings input {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  min-height: 38px;
+  accent-color: #85dec1;
+  margin: 0;
+}
+#settings input:not([type='range']) {
+  margin: 6px 0;
+  padding: 8px;
+  background: #09151f;
+  border: 1px solid #486074;
+  border-radius: 6px;
+}
+#settings button,
+#download {
+  border: 0;
+  background: #274256;
+  color: white;
+  border-radius: 9px;
+  font: 600 15px system-ui;
+  padding: 10px 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#settings .actions {
+  margin: 8px 0;
+}
+#settings .actions button {
+  flex: 1;
+}
+#settings #submit,
+#settings #export,
+#download {
+  background: #85dec1;
+  color: #122631;
+}
+#download:not([hidden]) {
+  display: block;
+  text-align: center;
+  box-sizing: border-box;
+}
+#settings button:disabled {
+  opacity: 0.55;
+}
+#settings #warning {
+  color: #ffdb98;
+}
+#settings #feedback {
+  color: #fff;
+}
+#settings #feedback:empty {
+  display: none;
+}

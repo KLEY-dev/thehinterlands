@@ -34,6 +34,7 @@ public final class Desktop {
         int scroll = wheel();
         if (!(game.screen instanceof GameScreen s) || s.state != 2 || s.my_char == null || s.game_ui == null ||
                 s.keyboard == null || s.keyboard.text_input_active != null) {
+            Slots.reset();
             menuKeys(false);
             while (key() != 0) {} // Discard menu and typing events.
             return;
@@ -50,7 +51,11 @@ public final class Desktop {
                 ui.window_social.SetVisible(!ui.window_social.visible);
             else if (play && Math.abs(k) <= 3) Slots.press(ui.quick_select_btns, k);
         }
-        if (s.my_char.UI_open_type != PlayerNew.UI_OPEN_NONE) return;
+        if (s.my_char.UI_open_type != PlayerNew.UI_OPEN_NONE) {
+            Slots.reset();
+            return;
+        }
+        Slots.touch(ui.quick_select_btns);
         blocking = shield();
         for (int n = 0; n < Math.abs(scroll); n++) {
             if (scroll > 0) s.camera_follow.ZoomOutFast();

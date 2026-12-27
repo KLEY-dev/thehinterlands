@@ -1,3 +1,4 @@
+import { checkBackup } from './backup-check.mjs';
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -18,6 +19,7 @@ const server = createServer(async (req, res) => {
     const types = {
       '.js': 'text/javascript',
       '.html': 'text/html',
+      '.css': 'text/css',
       '.wasm': 'application/wasm',
       '.webmanifest': 'application/manifest+json',
     };
@@ -262,6 +264,8 @@ try {
   await mobile.tap('#fullscreen', { timeout: 5000 });
   await fullscreen();
   log('APK mobile fullscreen entry, exit and manual re-entry passed');
+  await checkBackup(mobile);
+  log('APK ↔ browser backup, integrity, re-export and Cloud proof passed');
 } finally {
   await browser.close();
   server.close();
