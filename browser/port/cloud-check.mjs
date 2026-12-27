@@ -28,10 +28,15 @@ async function join(label) {
       errors.push(m.text());
   });
   const packets = new Set();
+  let id,
+    peerHealth = 100;
   page.on('websocket', (ws) =>
     ws.on('framereceived', ({ payload }) => {
       const kind = payload.split('\n', 1)[0];
       packets.add(kind);
+      if (kind === 'Ready') id = JSON.parse(payload.split('\n')[1]);
+      if (kind === 'PlayerStats')
+        peerHealth = JSON.parse(payload.split('\n')[1]).health;
       if (kind === 'NetText2' && payload.includes('HelloCloud'))
         packets.add('chat');
     }),
@@ -76,7 +81,7 @@ async function join(label) {
   for (const kind of ['Ready', 'Login', 'QuadWithRects', 'Bag', 'Finished'])
     assert(packets.has(kind), kind);
   console.log(label, 'joined');
-  return { page, packets, tap };
+  return { page, packets, tap, id, health: () => peerHealth };
 }
 const browsers = [];
 try {
@@ -90,12 +95,27 @@ try {
   for (const client of [a, b]) assert(client.packets.has('PlayerInitial'));
   let map;
   for (const [key, panel] of [
+    ['e', 'inventory'],
     ['c', 'crafting'],
     ['Tab', 'map'],
   ]) {
     await b.page.keyboard.press(key);
     await b.page.waitForFunction((name) => window.hudState[name], panel);
     if (panel === 'map') map = await b.page.screenshot();
+    // Route a controlled hit between the two local test players. The victim
+    // must report lost HP while the panel is still open, not after closing.
+    await b.page.waitForTimeout(1800);
+    const before = a.health();
+    await a.page.evaluate((id) => {
+      window.hlCloud.send(
+        'PlayerPVPDamage\n' + JSON.stringify({ id, dir: 1, damage: 15 }),
+      );
+    }, b.id);
+    for (let i = 0; i < 50 && a.health() >= before; i++)
+      await b.page.waitForTimeout(100);
+    assert(a.health() < before, `No HP loss during ${panel}`);
+    assert(await b.page.evaluate((name) => window.hudState[name], panel));
+    console.log('Cloud hit during', panel, before, '->', a.health());
     await b.page.keyboard.press(key);
     await b.page.waitForFunction((name) => !window.hudState[name], panel);
     console.log('Cloud: toggled', panel);
